@@ -35,3 +35,24 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   }
   return data as T
 }
+
+/** A photo picked for a project's public page (a row of project_public_images). */
+export type PublicImage = {
+  id: string
+  project_id: string
+  path: string
+  drive_file_id: string
+  caption: string | null
+  sort_order: number
+  created_at: string
+}
+
+/** Copies Drive images in as the project's public photos; already-picked ones are skipped. */
+export const addPublicImages = (projectId: string, fileIds: string[]) =>
+  call<{ images: PublicImage[]; errors: { fileId: string; error: string }[] }>({
+    action: 'add-public-images',
+    projectId,
+    fileIds,
+  })
+
+export const removePublicImage = (imageId: string) => call({ action: 'remove-public-image', imageId })
