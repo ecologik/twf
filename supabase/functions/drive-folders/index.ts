@@ -18,6 +18,8 @@
 //   { action: 'clear-cover', projectId }  removes the cover -> { cover_path: null }
 //   { action: 'save-map', folderId, name, png }   png is base64; saves it in the
 //     folder's "Maps" sub-folder (made if missing) -> { file: { id, name, url } }
+//   { action: 'maps', folderId }   the Maps sub-folder and its newest images
+//     -> { folder: { id, url } | null, files: [{ id, name, url, modified }] }
 //
 // Writing needs the service account to be a Contributor (or above) on the
 // shared drive; with Viewer, save-map fails and everything else still works.
@@ -217,6 +219,39 @@ async function drivePost(url: string, init: { body: BodyInit; contentType: strin
 }
 
 /** Saves a PNG into `<folder>/Maps`, making the Maps folder if it isn't there. */
+async function findMaps(folderId: string): Promise<string | undefined> {
+  const found = await drive('files', {
+    q: `'${folderId}' in parents and name = 'Maps' and mimeType = '${FOLDER}' and trashed = false`,
+    fields: 'files(id)',
+    includeItemsFromAllDrives: 'true',
+  })
+  return found.files[0]?.id
+}
+
+/** The project's Maps folder and its newest few images (for links on the Map tab). */
+async function listMaps(folderId: string, root: string) {
+  const folder = await getFile(folderId)
+  if (folder.mimeType !== FOLDER || !(await insideRoot(folder, root))) return json({ folder: null, files: [] })
+  const mapsId = await findMaps(folderId)
+  if (!mapsId) return json({ folder: null, files: [] })
+  const page = await drive('files', {
+    q: `'${mapsId}' in parents and mimeType contains 'image/' and trashed = false`,
+    fields: 'files(id,name,webViewLink,createdTime)',
+    orderBy: 'createdTime desc',
+    pageSize: '5',
+    includeItemsFromAllDrives: 'true',
+  })
+  return json({
+    folder: { id: mapsId, url: `https://drive.google.com/drive/folders/${mapsId}` },
+    files: (page.files as { id: string; name: string; webViewLink: string; createdTime: string }[]).map((f) => ({
+      id: f.id,
+      name: f.name,
+      url: f.webViewLink,
+      modified: f.createdTime,
+    })),
+  })
+}
+
 async function saveMap(folderId: string, name: string, b64: string, root: string) {
   const folder = await getFile(folderId)
   if (folder.mimeType !== FOLDER) return json({ error: "The project's Drive link isn't a folder." }, 400)
@@ -224,12 +259,7 @@ async function saveMap(folderId: string, name: string, b64: string, root: string
     return json({ error: "The project's Drive folder is outside TWF's projects folder, so the map wasn't saved there." }, 403)
   }
 
-  const found = await drive('files', {
-    q: `'${folderId}' in parents and name = 'Maps' and mimeType = '${FOLDER}' and trashed = false`,
-    fields: 'files(id)',
-    includeItemsFromAllDrives: 'true',
-  })
-  let mapsId: string = found.files[0]?.id
+  let mapsId = await findMaps(folderId)
   if (!mapsId) {
     mapsId = (
       await drivePost(`${DRIVE}/files?supportsAllDrives=true&fields=id`, {
@@ -399,6 +429,16 @@ Deno.serve(async (req) => {
       if (e instanceof UserError) return json({ error: e.message }, e.status)
       const status = (e as { status?: number }).status
       if (status === 404) return json({ error: "Drive can't find that image. Check it is shared with the service account." }, 404)
+      return json({ error: e instanceof Error ? e.message : String(e) }, 502)
+    }
+  }
+
+  if (body.action === 'maps') {
+    const folderId = String(body.folderId ?? '')
+    if (!ID.test(folderId)) return json({ error: 'Bad folder ID.' }, 400)
+    try {
+      return await listMaps(folderId, root)
+    } catch (e) {
       return json({ error: e instanceof Error ? e.message : String(e) }, 502)
     }
   }
