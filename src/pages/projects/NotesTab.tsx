@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/context'
 import { roleName } from '../people/links'
 import { recordTypeName } from '../people/types'
 import { Avatar, usePhotoUrls } from '../people/photos'
+import { markTagsSeen, TAG_RE } from '../../lib/noteTags'
 
 type Note = {
   id: string
@@ -23,8 +24,6 @@ type Taggable = { id: string; name: string; email: string | null; photo_path: st
 
 const NOTE_COLUMNS = 'id, project_id, body, author_id, author_name, created_at, project_note_tags(person_id, emailed_at, email_status)'
 
-/** A tag as stored in a note's body: @[Name](person id) */
-const TAG_RE = /@\[([^\]]+)\]\(([0-9a-f-]{36})\)/gi
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -48,8 +47,11 @@ export default function NotesTab({ projectId, onCount }: { projectId: string; on
       .eq('project_id', projectId)
       .order('created_at', { ascending: false })
       .then(({ data, error }) => {
-        if (error) setError(error.message)
-        else setNotes((data ?? []) as Note[])
+        if (error) return setError(error.message)
+        const rows = (data ?? []) as Note[]
+        setNotes(rows)
+        // Opening a project's notes reads any tags of yours on them (clears the bell).
+        if (rows.some((n) => n.project_note_tags.length)) markTagsSeen(rows.map((n) => n.id))
       })
     Promise.all([
       supabase.from('project_people').select('person_id, role, people(id, name, email, photo_path, record_type)').eq('project_id', projectId),

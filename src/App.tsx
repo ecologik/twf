@@ -21,6 +21,7 @@ const PracticeTypes = lazy(() => import('./pages/admin/PracticeTypes'))
 const PeopleList = lazy(() => import('./pages/people/PeopleList'))
 const ContractorList = lazy(() => import('./pages/contractors/ContractorList'))
 import { SECTIONS } from './nav/sections'
+import TagBell from './nav/TagBell'
 
 function Nav() {
   const { profile, signOut } = useAuth()
@@ -40,6 +41,7 @@ function Nav() {
               {isAdmin && <NavLink to="/admin/practices">Practices</NavLink>}
             </nav>
             <div className="topnav-user">
+              {isAdmin && <TagBell email={profile.email} />}
               <span className="topnav-email">{profile.email}</span>
               <button className="topnav-button" onClick={signOut}>Sign out</button>
             </div>
