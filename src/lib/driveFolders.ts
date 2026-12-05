@@ -8,11 +8,24 @@ import { supabase } from './supabase'
 
 export type DriveFolder = { id: string; name: string }
 export type DriveImage = { id: string; name: string; thumb: string | null }
-export type DriveListing = { folder: DriveFolder; root: boolean; folders: DriveFolder[]; images?: DriveImage[] }
+export type DriveFile = { id: string; name: string; mimeType: string; modifiedTime: string | null }
+export type DriveListing = {
+  folder: DriveFolder
+  root: boolean
+  folders: DriveFolder[]
+  images?: DriveImage[]
+  files?: DriveFile[]
+}
 
-/** Lists a folder's sub-folders (and, with `images`, its images with small thumbnails). */
-export const listDriveFolders = (parent?: string, images = false) =>
-  call<DriveListing>({ ...(parent ? { parent } : {}), ...(images ? { images: true } : {}) })
+/**
+ * Lists a folder's sub-folders, plus its images with small thumbnails
+ * (`what` = 'images') or all its other files (`what` = 'files').
+ */
+export const listDriveFolders = (parent?: string, what?: 'images' | 'files') =>
+  call<DriveListing>({ ...(parent ? { parent } : {}), ...(what ? { [what]: true } : {}) })
+
+/** Opens a Drive file in Google's viewer (needs the viewer's own access to it). */
+export const driveFileUrl = (id: string) => `https://drive.google.com/file/d/${id}/view`
 
 /** Copies a Drive image in as the project's cover; resolves with the new cover_path. */
 export const setProjectCover = (projectId: string, fileId: string) =>

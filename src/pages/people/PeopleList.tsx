@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from 'react'
+import { driveFileUrl } from '../../lib/driveFolders'
+import { supabase } from '../../lib/supabase'
+import PersonPanel from './PersonPanel'
+import { PERSON_COLUMNS, RECORD_TYPES, cityLine, needsW9, recordTypeName, type Person, type RecordType } from './types'
+
+export default function PeopleList() {
+  const [people, setPeople] = useState<Person[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [type, setType] = useState<RecordType | ''>('') // '' = all
+  const [search, setSearch] = useState('')
+  // The side panel: a person's id, 'new', or closed.
+  const [open, setOpen] = useState<string | null>(null)
+
+  useEffect(() => {
+    supabase
+      .from('people')
+      .select(PERSON_COLUMNS)
+      .order('name')
+      .then(({ data, error }) => {
+        if (error) setError(error.message)
+        else setPeople((data ?? []) as Person[])
+      })
+  }, [])
+
+  const counts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const p of people ?? []) m.set(p.record_type, (m.get(p.record_type) ?? 0) + 1)
+    return m
+  }, [people])
+
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const order = new Map(RECORD_TYPES.map((t, i) => [t.id as string, i]))
+    return (people ?? [])
+      .filter((p) => !type || p.record_type === type)
+      .filter(
+        (p) =>
+          !q ||
+          [p.name, p.title, p.organization, p.email, p.phone, p.street, p.city]
+            .some((v) => v?.toLowerCase().includes(q)),
+      )
+      .sort((a, b) => (order.get(a.record_type)! - order.get(b.record_type)!) || a.name.localeCompare(b.name))
+  }, [people, type, search])
+
+  const missingW9 = useMemo(() => (people ?? []).filter((p) => needsW9(p) && !p.w9_drive_file_id).length, [people])
+  const current = open && open !== 'new' ? (people ?? []).find((p) => p.id === open) ?? null : null
+
+  function saved(p: Person) {
+    setPeople((prev) => {
+      const list = prev ?? []
+      return list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p]
+    })
+    setOpen(null)
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>People</h1>
+          <p className="muted page-intro">
+            Staff, farmers, landowners and the people at each contracting company. One record per person, however
+            many projects they turn up on.
+          </p>
+        </div>
+        <div className="form-actions">
+          {people && (
+            <span className="count-chip">
+              {people.length} {people.length === 1 ? 'person' : 'people'}
+            </span>
+          )}
+          <button className="primary" onClick={() => setOpen('new')}>+ Add person</button>
+        </div>
+      </div>
+
+      {error && <p className="error">{error}</p>}
+      {people === null && !error && <p className="muted">Loading…</p>}
+
+      {people && people.length > 0 && (
+        <div className="list-filters people-filters">
+          <input
+            type="search"
+            className="people-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search people…"
+            aria-label="Search people"
+          />
+          <div className="pill-row" role="group" aria-label="Filter by record type">
+            <button type="button" className={`pill${type === '' ? ' on' : ''}`} onClick={() => setType('')}>
+              All
+            </button>
+            {RECORD_TYPES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`pill${type === t.id ? ' on' : ''}`}
+                onClick={() => setType(type === t.id ? '' : t.id)}
+                aria-pressed={type === t.id}
+              >
+                {t.name}
+                <span className="pill-count">{counts.get(t.id) ?? 0}</span>
+              </button>
+            ))}
+          </div>
+          {missingW9 > 0 && (
+            <span className="muted small">
+              {missingW9} without a W-9
+            </span>
+          )}
+        </div>
+      )}
+
+      {people && (
+        people.length === 0 ? (
+          <p className="muted">No people yet. Add the first one, or run the sample data in supabase/seed/fake_people.sql.</p>
+        ) : shown.length === 0 ? (
+          <p className="muted">Nobody matches.</p>
+        ) : (
+          <table className="list people-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Organization</th>
+                <th>Address</th>
+                <th>W-9</th>
+                <th>Contact</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((p) => (
+                <tr
+                  key={p.id}
+                  className={`clickable${open === p.id ? ' selected' : ''}`}
+                  onClick={() => setOpen(p.id)}
+                >
+                  <td>
+                    <button type="button" className="link-button person-name" onClick={() => setOpen(p.id)}>
+                      <strong>{p.name}</strong>
+                    </button>
+                    {p.title && <div className="muted small">{p.title}</div>}
+                  </td>
+                  <td>
+                    <span className="type-chip">{recordTypeName(p.record_type)}</span>
+                  </td>
+                  <td>{p.organization ?? <span className="muted">—</span>}</td>
+                  <td className="small">
+                    {p.street || cityLine(p) ? (
+                      <>
+                        {p.street && <div>{p.street}</div>}
+                        <div className="muted">{cityLine(p)}</div>
+                      </>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
+                  <td className="small" onClick={(e) => p.w9_drive_file_id && e.stopPropagation()}>
+                    <W9Status person={p} />
+                  </td>
+                  <td className="small">
+                    {p.email && <div>{p.email}</div>}
+                    {p.phone && <div className="muted">{p.phone}</div>}
+                    {!p.email && !p.phone && <span className="muted">—</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+      )}
+
+      {open && (
+        <PersonPanel
+          key={open}
+          person={current}
+          newType={type || undefined}
+          onClose={() => setOpen(null)}
+          onSaved={saved}
+          onDeleted={(id) => {
+            setPeople((prev) => (prev ?? []).filter((x) => x.id !== id))
+            setOpen(null)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function W9Status({ person }: { person: Person }) {
+  if (person.w9_drive_file_id) {
+    return (
+      <a
+        className="w9-on-file"
+        href={driveFileUrl(person.w9_drive_file_id)}
+        target="_blank"
+        rel="noreferrer"
+        title={person.w9_file_name ? `Open ${person.w9_file_name} in Drive` : 'Open in Drive'}
+      >
+        ✓ On file
+      </a>
+    )
+  }
+  if (!needsW9(person)) return <span className="muted">n/a</span>
+  return <span className="w9-missing">⚠ Missing</span>
+}

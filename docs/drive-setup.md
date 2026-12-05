@@ -62,3 +62,10 @@ project's folder and click **Use this folder**, then **Save**. Errors show in th
 - "not set up yet": a secret is missing (step 4).
 - "Drive can't find that folder": the folder isn't shared with the service account, or the ID is wrong.
 - "Google sign-in for the service account failed": the JSON was pasted incompletely.
+
+## W-9s on People
+A person's side panel on **People** has **Choose from Drive…** under Paperwork. It browses TWF's Drive from the
+root (then remembers the last folder used on that computer) and lists every file, not just images. Picking one
+saves only the Drive file's ID and name on the person (`people.w9_drive_file_id`, `w9_file_name`); the W-9 is
+never copied. The link opens in Google Drive, so only people who can see that Drive folder can read it. This needs
+the migration `supabase/migrations/20261205040000_people.sql` and the latest `drive-folders` function deployed.
