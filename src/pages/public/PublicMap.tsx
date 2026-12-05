@@ -24,6 +24,10 @@ export type PublicProject = {
   sediment_tons: number | null
   phosphorus_lb: number | null
   nitrogen_lb: number | null
+  /** Object path in the project-covers bucket, or null. */
+  cover_path: string | null
+  /** Signed URL for the cover, added after loading (not from the function). */
+  cover_url?: string | null
 }
 
 const PIN = colorPin('#0e3853') // TWF navy
@@ -83,9 +87,12 @@ function MapBehaviour({
   return null
 }
 
-/** Stand-in for the project's cover photo until covers come from its Drive folder. */
+/** The project's cover image, or a tinted droplet when it has none. */
 function Photo({ project, className }: { project: PublicProject; className: string }) {
   const tint = project.practices[0]?.color ?? '#56724a'
+  if (project.cover_url) {
+    return <img className={`public-photo public-photo-img ${className}`} src={project.cover_url} alt="" loading="lazy" />
+  }
   return (
     <div className={`public-photo ${className}`} style={{ ['--tint' as string]: tint }} aria-hidden="true">
       <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -205,9 +212,17 @@ export default function PublicMap() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   useEffect(() => {
-    supabase.rpc('public_projects').then(({ data, error }) => {
-      if (error) setError(error.message)
-      else setProjects((data ?? []) as PublicProject[])
+    supabase.rpc('public_projects').then(async ({ data, error }) => {
+      if (error) return setError(error.message)
+      const rows = (data ?? []) as PublicProject[]
+      // Covers sit in a private bucket; public projects' covers can be signed by anyone.
+      const paths = rows.map((p) => p.cover_path).filter((x): x is string => !!x)
+      if (paths.length) {
+        const { data: signed } = await supabase.storage.from('project-covers').createSignedUrls(paths, 6 * 3600)
+        const url = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]))
+        for (const p of rows) p.cover_url = p.cover_path ? url.get(p.cover_path) ?? null : null
+      }
+      setProjects(rows)
     })
   }, [])
 
