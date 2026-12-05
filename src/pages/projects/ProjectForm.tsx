@@ -5,8 +5,7 @@ import LocationDialog from '../../map/LocationDialog'
 import type { LatLng } from '../../map/MapPicker'
 import PinIcon from '../../map/PinIcon'
 import { hucLabel, lookupHuc, type HucInfo } from '../../map/huc'
-import { pickDriveFolder, pickerConfigured } from '../../lib/googlePicker'
-import { useAuth } from '../../auth/context'
+import DriveFolderDialog from './DriveFolderDialog'
 import { driveFolderId, driveFolderUrl } from './drive'
 import MapTab from './MapTab'
 import LoadModelTab from './LoadModelTab'
@@ -41,8 +40,6 @@ export default function ProjectForm() {
   const [driveLink, setDriveLink] = useState('')
   const [driveName, setDriveName] = useState<string | null>(null)
   const [browsing, setBrowsing] = useState(false)
-  const [driveError, setDriveError] = useState<string | null>(null)
-  const { profile } = useAuth()
   const [mapShapes, setMapShapes] = useState<FeatureCollection | null>(null)
   const [loadCount, setLoadCount] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -137,20 +134,6 @@ export default function ProjectForm() {
 
   const folderId = driveFolderId(driveLink)
 
-  async function browseDrive() {
-    setDriveError(null)
-    setBrowsing(true)
-    try {
-      const f = await pickDriveFolder(profile?.email)
-      if (f) {
-        setDriveLink(driveFolderUrl(f.id))
-        setDriveName(f.name)
-      }
-    } catch (e) {
-      setDriveError(e instanceof Error ? e.message : String(e))
-    }
-    setBrowsing(false)
-  }
 
   const onPick = useCallback((p: LatLng | null) => {
     setLat(p ? String(p.lat) : '')
@@ -273,7 +256,7 @@ export default function ProjectForm() {
               <h2 className="card-title">Google Drive folder</h2>
               <label>
                 <span className="muted small">
-                  {pickerConfigured ? 'Browse to the folder, or paste its link.' : "Paste the link to this project's folder in Drive."}
+                  Browse to the folder, or paste its link.
                 </span>
                 <input
                   value={driveLink}
@@ -285,12 +268,19 @@ export default function ProjectForm() {
                   aria-invalid={!!driveLink.trim() && !folderId}
                 />
               </label>
-              {pickerConfigured && (
-                <button type="button" className="drive-browse" onClick={browseDrive} disabled={browsing}>
-                  {browsing ? 'Opening Drive…' : 'Browse Drive…'}
-                </button>
+              <button type="button" className="drive-browse" onClick={() => setBrowsing(true)}>
+                Browse Drive…
+              </button>
+              {browsing && (
+                <DriveFolderDialog
+                  onClose={() => setBrowsing(false)}
+                  onPick={(f) => {
+                    setDriveLink(driveFolderUrl(f.id))
+                    setDriveName(f.name)
+                    setBrowsing(false)
+                  }}
+                />
               )}
-              {driveError && <p className="error small">{driveError}</p>}
               {driveLink.trim() && !folderId && <p className="error small">That doesn't look like a Drive folder link.</p>}
               {folderId && (
                 <a className="small" href={driveFolderUrl(folderId)} target="_blank" rel="noreferrer">
