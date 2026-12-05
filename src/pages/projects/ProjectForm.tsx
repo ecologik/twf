@@ -293,6 +293,7 @@ export default function ProjectForm() {
           center={pin ? [pin.lat, pin.lng] : null}
           initial={mapShapes}
           huc10={hucFor === pinKey ? huc?.huc10 ?? null : null}
+          driveFolderId={folderId}
           onSaved={setMapShapes}
         />
       ) : tab === 'load' && id ? (

@@ -49,6 +49,13 @@ npx -y supabase functions deploy drive-folders --project-ref jhowpquqdmdjwviqnjl
 (Unlike `notify-signup`, this one keeps JWT checks on: only signed-in admins may call it.)
 Then `.\deploy.ps1` to put the new Browse dialog live. No `.env.local` changes are needed.
 
+## Saving map images (needs write access)
+**Download PNG** on a project's Map tab also saves the image into the project folder's **Maps** sub-folder
+(made if missing). For that, the service account must be a **Contributor** on the shared drive, not a
+Viewer: shared drive > **Manage members** > change `twf-drive@…` to **Contributor**. Contributor can add
+and edit files but can't delete or move them. With Viewer, the download still works and the page says
+it couldn't save to Drive.
+
 ## Cover images
 **Choose from Drive** on the Cover image card opens the project's own Drive folder and shows its images.
 The picked image is copied (as a 1600px web image) into the private `project-covers` Storage bucket, so

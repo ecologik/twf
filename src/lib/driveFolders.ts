@@ -69,3 +69,16 @@ export const addPublicImages = (projectId: string, fileIds: string[]) =>
   })
 
 export const removePublicImage = (imageId: string) => call({ action: 'remove-public-image', imageId })
+
+/** Saves a map PNG into the project folder's "Maps" sub-folder (made if missing). */
+export async function saveMapToDrive(folderId: string, name: string, png: Blob) {
+  const b64 = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(png)
+  })
+  return call<{ file: { id: string; name: string; url: string } }>({ action: 'save-map', folderId, name, png: b64 }).then(
+    (r) => r.file,
+  )
+}
