@@ -14,13 +14,17 @@
 //     copies that Drive image into the project-covers bucket and sets
 //     projects.cover_path / cover_drive_file_id  -> { cover_path }
 //   { action: 'clear-cover', projectId }  removes the cover -> { cover_path: null }
+//   { action: 'add-public-images', projectId, fileIds: [...] }  (up to 20)
+//     copies those Drive images into the project-images bucket and adds
+//     project_public_images rows  -> { images: [rows], errors: [{ fileId, error }] }
+//   { action: 'remove-public-image', imageId }  deletes the row and its copy -> {}
 //
 // Secrets (Supabase dashboard > Edge Functions > Secrets), see docs/drive-setup.md:
 //   GOOGLE_SERVICE_ACCOUNT  the service account's whole JSON key file
 //   DRIVE_ROOT_FOLDER_ID    folder (or shared drive) ID where browsing starts
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided
-// automatically. The service role is used only for the cover copy, after the
-// admin check.
+// automatically. The service role is used only for copying images in (and
+// removing them), after the admin check.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -143,35 +147,51 @@ async function listImages(parent: string) {
   return out
 }
 
-/** Copies a Drive image into the project-covers bucket and points the project at it. */
-async function setCover(projectId: string, fileId: string | null, root: string) {
-  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+const serviceClient = () =>
+  createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false },
   })
+
+class UserError extends Error {
+  constructor(message: string, public status: number) {
+    super(message)
+  }
+}
+
+/**
+ * Checks a Drive file is an image inside the root and gets a web copy of it:
+ * a 1600px thumbnail is a web-friendly JPEG/PNG even for HEIC or huge camera
+ * files; falls back to the original if Drive has no thumbnail.
+ */
+async function webImage(fileId: string, root: string): Promise<{ bytes: Uint8Array; type: string; ext: string }> {
+  const file = await getFile(fileId)
+  if (!file.mimeType.startsWith('image/')) throw new UserError('That file is not an image.', 400)
+  if (!(await insideRoot(file, root))) throw new UserError("That image is outside TWF's projects folder.", 403)
+
+  let img = file.thumbnailLink ? await thumbnail(file.thumbnailLink, 1600).catch(() => null) : null
+  if (!img && COVER_TYPES.includes(file.mimeType) && Number(file.size ?? 0) < 10_000_000) {
+    const r = await fetch(`${DRIVE}/files/${fileId}?alt=media&supportsAllDrives=true`, {
+      headers: { Authorization: `Bearer ${await googleToken()}` },
+    })
+    if (r.ok) img = { bytes: new Uint8Array(await r.arrayBuffer()), type: file.mimeType }
+  }
+  if (!img || !COVER_TYPES.includes(img.type)) {
+    throw new UserError("Drive couldn't give a web image for that file. Try a JPEG or PNG.", 422)
+  }
+  return { ...img, ext: img.type.split('/')[1].replace('jpeg', 'jpg') }
+}
+
+/** Copies a Drive image into the project-covers bucket and points the project at it. */
+async function setCover(projectId: string, fileId: string | null, root: string) {
+  const admin = serviceClient()
   const { data: project, error } = await admin.from('projects').select('id, cover_path').eq('id', projectId).maybeSingle()
   if (error) throw new Error(error.message)
   if (!project) return json({ error: 'That project was not found.' }, 404)
 
   let path: string | null = null
   if (fileId) {
-    const file = await getFile(fileId)
-    if (!file.mimeType.startsWith('image/')) return json({ error: 'That file is not an image.' }, 400)
-    if (!(await insideRoot(file, root))) return json({ error: "That image is outside TWF's projects folder." }, 403)
-
-    // A large thumbnail is a web-friendly JPEG/PNG even for HEIC or huge
-    // camera files; fall back to the original if Drive has no thumbnail.
-    let img = file.thumbnailLink ? await thumbnail(file.thumbnailLink, 1600).catch(() => null) : null
-    if (!img && COVER_TYPES.includes(file.mimeType) && Number(file.size ?? 0) < 10_000_000) {
-      const r = await fetch(`${DRIVE}/files/${fileId}?alt=media&supportsAllDrives=true`, {
-        headers: { Authorization: `Bearer ${await googleToken()}` },
-      })
-      if (r.ok) img = { bytes: new Uint8Array(await r.arrayBuffer()), type: file.mimeType }
-    }
-    if (!img || !COVER_TYPES.includes(img.type)) {
-      return json({ error: "Drive couldn't give a web image for that file. Try a JPEG or PNG." }, 422)
-    }
-    const ext = img.type.split('/')[1].replace('jpeg', 'jpg')
-    path = `${projectId}/${fileId}-${Date.now()}.${ext}`
+    const img = await webImage(fileId, root)
+    path = `${projectId}/${fileId}-${Date.now()}.${img.ext}`
     const up = await admin.storage.from('project-covers').upload(path, img.bytes, { contentType: img.type })
     if (up.error) throw new Error(up.error.message)
   }
@@ -183,6 +203,60 @@ async function setCover(projectId: string, fileId: string | null, root: string) 
   if (updError) throw new Error(updError.message)
   if (project.cover_path) await admin.storage.from('project-covers').remove([project.cover_path])
   return json({ cover_path: path })
+}
+
+/** Copies Drive images into the project-images bucket as the project's public photos. */
+async function addPublicImages(projectId: string, fileIds: string[], root: string) {
+  const admin = serviceClient()
+  const { data: project, error } = await admin.from('projects').select('id').eq('id', projectId).maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!project) return json({ error: 'That project was not found.' }, 404)
+
+  const { data: existing, error: exError } = await admin
+    .from('project_public_images')
+    .select('drive_file_id, sort_order')
+    .eq('project_id', projectId)
+  if (exError) throw new Error(exError.message)
+  const have = new Set(existing.map((r) => r.drive_file_id))
+  let order = existing.reduce((m, r) => Math.max(m, r.sort_order), 0)
+
+  const images: unknown[] = []
+  const errors: { fileId: string; error: string }[] = []
+  for (const fileId of fileIds) {
+    if (have.has(fileId)) continue // already picked
+    try {
+      const img = await webImage(fileId, root)
+      const path = `${projectId}/${fileId}-${Date.now()}.${img.ext}`
+      const up = await admin.storage.from('project-images').upload(path, img.bytes, { contentType: img.type })
+      if (up.error) throw new Error(up.error.message)
+      const { data: row, error: insError } = await admin
+        .from('project_public_images')
+        .insert({ project_id: projectId, path, drive_file_id: fileId, sort_order: ++order })
+        .select()
+        .single()
+      if (insError) {
+        await admin.storage.from('project-images').remove([path])
+        throw new Error(insError.message)
+      }
+      images.push(row)
+      have.add(fileId)
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      errors.push({
+        fileId,
+        error: status === 404 ? "Drive can't find that image." : e instanceof Error ? e.message : String(e),
+      })
+    }
+  }
+  return json({ images, errors })
+}
+
+async function removePublicImage(imageId: string) {
+  const admin = serviceClient()
+  const { data: row, error } = await admin.from('project_public_images').delete().eq('id', imageId).select('path').maybeSingle()
+  if (error) throw new Error(error.message)
+  if (row) await admin.storage.from('project-images').remove([row.path])
+  return json({})
 }
 
 /** True if `id` is the root or one of its descendants (walks up at most 20 levels). */
@@ -220,6 +294,25 @@ Deno.serve(async (req) => {
     /* empty body: list the root */
   }
 
+  if (body.action === 'add-public-images' || body.action === 'remove-public-image') {
+    try {
+      if (body.action === 'remove-public-image') {
+        const imageId = String(body.imageId ?? '')
+        if (!UUID.test(imageId)) return json({ error: 'Bad image ID.' }, 400)
+        return await removePublicImage(imageId)
+      }
+      const projectId = String(body.projectId ?? '')
+      const fileIds = Array.isArray(body.fileIds) ? body.fileIds.map(String) : []
+      if (!UUID.test(projectId)) return json({ error: 'Bad project ID.' }, 400)
+      if (fileIds.length === 0 || fileIds.length > 20 || !fileIds.every((f) => ID.test(f))) {
+        return json({ error: 'Pick between 1 and 20 images at a time.' }, 400)
+      }
+      return await addPublicImages(projectId, fileIds, root)
+    } catch (e) {
+      return json({ error: e instanceof Error ? e.message : String(e) }, 502)
+    }
+  }
+
   if (body.action === 'cover' || body.action === 'clear-cover') {
     const projectId = String(body.projectId ?? '')
     const fileId = body.action === 'cover' ? String(body.fileId ?? '') : null
@@ -228,6 +321,7 @@ Deno.serve(async (req) => {
     try {
       return await setCover(projectId, fileId, root)
     } catch (e) {
+      if (e instanceof UserError) return json({ error: e.message }, e.status)
       const status = (e as { status?: number }).status
       if (status === 404) return json({ error: "Drive can't find that image. Check it is shared with the service account." }, 404)
       return json({ error: e instanceof Error ? e.message : String(e) }, 502)

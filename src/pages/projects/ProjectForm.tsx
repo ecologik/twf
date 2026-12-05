@@ -10,6 +10,7 @@ import { clearProjectCover, setProjectCover } from '../../lib/driveFolders'
 import { driveFolderId, driveFolderUrl } from './drive'
 import MapTab from './MapTab'
 import LoadModelTab from './LoadModelTab'
+import PublicImages from './PublicImages'
 import type { FeatureCollection } from 'geojson'
 import StageBar from './StageBar'
 import ProjectTabs, { PROJECT_TABS, TabPlaceholder, type TabKey } from './ProjectTabs'
@@ -464,6 +465,11 @@ export default function ProjectForm() {
                 practice types and load reduction. Nothing else about the project is public.
                 {isPublic && !pin && ' It needs a location before the pin can appear.'}
               </p>
+              {isPublic && (isNew ? (
+                <p className="muted small">Add the project first, then you can pick photos for the public site.</p>
+              ) : (
+                id && <PublicImages projectId={id} folderId={folderId} />
+              ))}
             </section>
 
             {error && <p className="error">{error}</p>}

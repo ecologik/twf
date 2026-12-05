@@ -6,12 +6,14 @@ import { listDriveFolders, type DriveFolder, type DriveImage, type DriveListing 
  *  - mode "folder": choose a project's folder, starting at TWF's projects folder.
  *  - mode "image": choose an image, starting in `start` (the project's folder);
  *    sub-folders can be opened, but not anything above `start`.
+ *  - mode "images": the same, but several images can be ticked (across folders).
  * Render it only while it should be open.
  */
 export default function DriveDialog(
   props:
     | { mode: 'folder'; onClose: () => void; onPick: (f: DriveFolder) => void }
-    | { mode: 'image'; start: string; onClose: () => void; onPick: (f: DriveImage) => void },
+    | { mode: 'image'; start: string; onClose: () => void; onPick: (f: DriveImage) => void }
+    | { mode: 'images'; start: string; already?: string[]; onClose: () => void; onPick: (f: DriveImage[]) => void },
 ) {
   const { mode, onClose } = props
   const ref = useRef<HTMLDialogElement>(null)
@@ -21,6 +23,9 @@ export default function DriveDialog(
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
   const [chosen, setChosen] = useState<DriveImage | null>(null)
+  // mode "images": everything ticked so far, kept while moving between folders.
+  const [ticked, setTicked] = useState<DriveImage[]>([])
+  const already = new Set(props.mode === 'images' ? props.already : [])
 
   useEffect(() => {
     const d = ref.current
@@ -33,7 +38,7 @@ export default function DriveDialog(
     setFilter('')
     setChosen(null)
     try {
-      const l = await listDriveFolders(id, mode === 'image')
+      const l = await listDriveFolders(id, mode !== 'folder')
       setListing(l)
       setTrail(newTrail ?? [l.folder])
     } catch (e) {
@@ -43,7 +48,7 @@ export default function DriveDialog(
   }
 
   useEffect(() => {
-    open(mode === 'image' ? props.start : undefined)
+    open(mode === 'folder' ? undefined : props.start)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -59,11 +64,17 @@ export default function DriveDialog(
     const { onPick } = props
     canUse = ready && !!listing && !listing.root
     use = () => listing && onPick(listing.folder)
-  } else {
+  } else if (props.mode === 'image') {
     const { onPick } = props
     canUse = ready && !!chosen
     use = () => chosen && onPick(chosen)
+  } else {
+    const { onPick } = props
+    canUse = ticked.length > 0
+    use = () => onPick(ticked)
   }
+  const isTicked = (f: DriveImage) => ticked.some((t) => t.id === f.id)
+  const toggle = (f: DriveImage) => setTicked((t) => (isTicked(f) ? t.filter((x) => x.id !== f.id) : [...t, f]))
 
   return (
     <dialog
@@ -74,7 +85,7 @@ export default function DriveDialog(
     >
       <div className="location-dialog-body">
         <div className="location-dialog-head">
-          <h2>{mode === 'folder' ? "Choose this project's folder" : 'Choose a cover image'}</h2>
+          <h2>{mode === 'folder' ? "Choose this project's folder" : mode === 'image' ? 'Choose a cover image' : 'Choose photos for the public site'}</h2>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">×</button>
         </div>
 
@@ -126,27 +137,41 @@ export default function DriveDialog(
             ))}
           {ready && images.length > 0 && (
             <div className="drive-grid">
-              {images.map((f) => (
-                <button
-                  type="button"
-                  key={f.id}
-                  className={'drive-thumb' + (chosen?.id === f.id ? ' chosen' : '')}
-                  onClick={() => setChosen(f)}
-                  onDoubleClick={() => props.mode === 'image' && props.onPick(f)}
-                  aria-pressed={chosen?.id === f.id}
-                  title={f.name}
-                >
-                  {f.thumb ? <img src={f.thumb} alt="" /> : <span className="muted small">No preview</span>}
-                  <span className="small">{f.name}</span>
-                </button>
-              ))}
+              {images.map((f) => {
+                const added = already.has(f.id)
+                const on = mode === 'images' ? isTicked(f) : chosen?.id === f.id
+                return (
+                  <button
+                    type="button"
+                    key={f.id}
+                    className={'drive-thumb' + (on ? ' chosen' : '')}
+                    onClick={() => (mode === 'images' ? toggle(f) : setChosen(f))}
+                    onDoubleClick={() => props.mode === 'image' && props.onPick(f)}
+                    aria-pressed={on}
+                    disabled={added}
+                    title={added ? `${f.name} (already added)` : f.name}
+                  >
+                    {on && mode === 'images' && <span className="drive-tick" aria-hidden="true">✓</span>}
+                    {f.thumb ? <img src={f.thumb} alt="" /> : <span className="muted small">No preview</span>}
+                    <span className="small">{added ? 'Already added' : f.name}</span>
+                  </button>
+                )
+              })}
             </div>
           )}
         </div>
 
         <div className="location-dialog-foot">
           <span className="muted small">
-            {mode === 'folder' ? 'Open a folder, then use it.' : chosen ? chosen.name : 'Click an image to select it.'}
+            {mode === 'folder'
+              ? 'Open a folder, then use it.'
+              : mode === 'images'
+                ? ticked.length
+                  ? `${ticked.length} selected`
+                  : 'Click photos to select them. You can pick from more than one folder.'
+                : chosen
+                  ? chosen.name
+                  : 'Click an image to select it.'}
           </span>
           <div className="form-actions">
             <button type="button" onClick={onClose}>Cancel</button>
@@ -157,7 +182,11 @@ export default function DriveDialog(
               title={mode === 'folder' && listing?.root ? 'Open the project’s own folder first' : undefined}
               onClick={use}
             >
-              {mode === 'folder' ? 'Use this folder' : 'Use as cover'}
+              {mode === 'folder'
+                ? 'Use this folder'
+                : mode === 'image'
+                  ? 'Use as cover'
+                  : `Add ${ticked.length || ''} ${ticked.length === 1 ? 'photo' : 'photos'}`.replace('  ', ' ')}
             </button>
           </div>
         </div>
