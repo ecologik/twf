@@ -1,0 +1,60 @@
+/** Record types, in the order the pills and the drop-down show them (mirrors a check in the database). */
+export const RECORD_TYPES = [
+  { id: 'staff', name: 'Staff' },
+  { id: 'farmer', name: 'Farmer' },
+  { id: 'landowner', name: 'Landowner' },
+  { id: 'contractor', name: 'Contractor' },
+] as const
+
+export type RecordType = (typeof RECORD_TYPES)[number]['id']
+
+export const recordTypeName = (id: string) => RECORD_TYPES.find((t) => t.id === id)?.name ?? id
+
+/** A row of public.people. */
+export type Person = {
+  id: string
+  record_type: RecordType
+  name: string
+  title: string | null
+  organization: string | null
+  email: string | null
+  phone: string | null
+  street: string | null
+  city: string | null
+  state: string | null
+  zip: string | null
+  w9_drive_file_id: string | null
+  w9_file_name: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** The columns staff edit (everything but id and timestamps). */
+export type PersonDraft = Omit<Person, 'id' | 'created_at' | 'updated_at'>
+
+export const PERSON_COLUMNS =
+  'id, record_type, name, title, organization, email, phone, street, city, state, zip, w9_drive_file_id, w9_file_name, created_at, updated_at'
+
+export const emptyPerson = (record_type: RecordType = 'landowner'): PersonDraft => ({
+  record_type,
+  name: '',
+  title: null,
+  organization: null,
+  email: null,
+  phone: null,
+  street: null,
+  city: null,
+  state: null,
+  zip: null,
+  w9_drive_file_id: null,
+  w9_file_name: null,
+})
+
+/** Staff are paid through payroll, so a W-9 doesn't apply to them. */
+export const needsW9 = (p: { record_type: string }) => p.record_type !== 'staff'
+
+/** "City, ST 12345" from the parts that are filled in. */
+export function cityLine(p: { city: string | null; state: string | null; zip: string | null }) {
+  const st = [p.state, p.zip].filter(Boolean).join(' ')
+  return [p.city, st].filter(Boolean).join(', ')
+}

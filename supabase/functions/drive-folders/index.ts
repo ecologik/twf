@@ -10,6 +10,8 @@
 //   { parent?, images? }            list a folder (default DRIVE_ROOT_FOLDER_ID):
 //     -> { folder: { id, name }, root, folders: [{ id, name }],
 //          images?: [{ id, name, thumb }] }   thumb is a small data: URL
+//   { parent?, files: true }        the same, plus the folder's other files (W-9s etc.)
+//     -> { ..., files: [{ id, name, mimeType, modifiedTime }] }
 //   { action: 'cover', projectId, fileId }
 //     copies that Drive image into the project-covers bucket and sets
 //     projects.cover_path / cover_drive_file_id  -> { cover_path }
@@ -145,6 +147,23 @@ async function listImages(parent: string) {
     )
   }
   return out
+}
+
+/** A folder's files other than sub-folders (PDFs, images, docs), newest first. */
+async function listFiles(parent: string) {
+  const page = await drive('files', {
+    q: `'${parent}' in parents and mimeType != '${FOLDER}' and trashed = false`,
+    fields: 'files(id,name,mimeType,modifiedTime)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '200',
+    includeItemsFromAllDrives: 'true',
+  })
+  return (page.files as (DriveFile & { modifiedTime?: string })[]).map((f) => ({
+    id: f.id,
+    name: f.name,
+    mimeType: f.mimeType,
+    modifiedTime: f.modifiedTime ?? null,
+  }))
 }
 
 const serviceClient = () =>
@@ -362,7 +381,8 @@ Deno.serve(async (req) => {
     } while (pageToken && folders.length < 5000)
 
     const images = body.images ? await listImages(parent) : undefined
-    return json({ folder: { id: folder.id, name: folder.name }, root: parent === root, folders, images })
+    const files = body.files ? await listFiles(parent) : undefined
+    return json({ folder: { id: folder.id, name: folder.name }, root: parent === root, folders, images, files })
   } catch (e) {
     const status = (e as { status?: number }).status
     const msg = e instanceof Error ? e.message : String(e)
