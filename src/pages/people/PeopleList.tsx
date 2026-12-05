@@ -4,6 +4,7 @@ import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import { ROLES, roleName, type ProjectPerson } from './links'
 import PersonPanel from './PersonPanel'
+import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
 import { Avatar, usePhotoUrls } from './photos'
 import {
   PERSON_COLUMNS,
@@ -17,7 +18,21 @@ import {
   type RecordType,
 } from './types'
 
+const LIST_COLUMNS: ColumnDef[] = [
+  { id: 'name', label: 'Name', always: true },
+  { id: 'type', label: 'Type' },
+  { id: 'organization', label: 'Organization' },
+  { id: 'address', label: 'Address' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'roles', label: 'Roles held' },
+  { id: 'w9', label: 'W-9' },
+  { id: 'contact', label: 'Contact' },
+  { id: 'updated', label: 'Last updated', default: false },
+]
+
 export default function PeopleList() {
+  const cols = useListColumns('people', LIST_COLUMNS)
+  const show = cols.show
   const [people, setPeople] = useState<Person[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [type, setType] = useState<RecordType | ''>('') // '' = all
@@ -106,6 +121,7 @@ export default function PeopleList() {
           </p>
         </div>
         <div className="form-actions">
+          <ColumnPicker {...cols.picker} />
           {people && (
             <span className="count-chip">
               {people.length} {people.length === 1 ? 'person' : 'people'}
@@ -182,13 +198,14 @@ export default function PeopleList() {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Type</th>
-                <th>Organization</th>
-                <th>Address</th>
-                <th className="num">Projects</th>
-                <th>Roles held</th>
-                <th>W-9</th>
-                <th>Contact</th>
+                {show('type') && <th>Type</th>}
+                {show('organization') && <th>Organization</th>}
+                {show('address') && <th>Address</th>}
+                {show('projects') && <th className="num">Projects</th>}
+                {show('roles') && <th>Roles held</th>}
+                {show('w9') && <th>W-9</th>}
+                {show('contact') && <th>Contact</th>}
+                {show('updated') && <th>Last updated</th>}
               </tr>
             </thead>
             <tbody>
@@ -209,9 +226,12 @@ export default function PeopleList() {
                       </div>
                     </div>
                   </td>
+                  {show('type') && (
                   <td>
                     <span className="type-chip">{recordTypeName(p.record_type)}</span>
                   </td>
+                  )}
+                  {show('organization') && (
                   <td>
                     {p.record_type === 'contractor' ? (
                       p.contractor_id && companyName.has(p.contractor_id) ? (
@@ -229,6 +249,8 @@ export default function PeopleList() {
                       p.organization ?? <span className="muted">—</span>
                     )}
                   </td>
+                  )}
+                  {show('address') && (
                   <td className="small nowrap">
                     {p.street || cityLine(p) ? (
                       <>
@@ -239,7 +261,11 @@ export default function PeopleList() {
                       <span className="muted">—</span>
                     )}
                   </td>
+                  )}
+                  {show('projects') && (
                   <td className="num">{onProjects.get(p.id)?.projects.size ?? 0}</td>
+                  )}
+                  {show('roles') && (
                   <td>
                     <span className="role-chips">
                       {ROLES.filter((r) => onProjects.get(p.id)?.roles.has(r.id)).map((r) => (
@@ -247,14 +273,20 @@ export default function PeopleList() {
                       ))}
                     </span>
                   </td>
+                  )}
+                  {show('w9') && (
                   <td className="small" onClick={(e) => p.w9_drive_file_id && e.stopPropagation()}>
                     <W9Status person={p} />
                   </td>
+                  )}
+                  {show('contact') && (
                   <td className="small">
                     {p.email && <div>{p.email}</div>}
                     {p.phone && <div className="muted">{p.phone}</div>}
                     {!p.email && !p.phone && <span className="muted">—</span>}
                   </td>
+                  )}
+                  {show('updated') && <td className="muted small nowrap">{shortDate(p.updated_at)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -286,6 +318,8 @@ export default function PeopleList() {
     </>
   )
 }
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 function W9Status({ person }: { person: Person }) {
   if (person.w9_drive_file_id) {
