@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { LINK_COLUMNS, ROLES, defaultRole, roleName, roleOrder, typeForRole, type ProjectPerson, type Role } from '../people/links'
 import { PERSON_COLUMNS, needsW9, recordTypeName, type Person } from '../people/types'
+import { Avatar, usePhotoUrls } from '../people/photos'
 
 /** A project's People tab: who is on it, in what role, and why. */
 export default function PeopleTab({ projectId, onCount }: { projectId: string; onCount?: (n: number) => void }) {
@@ -32,6 +33,7 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
   }, [links, onCount])
 
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people])
+  const photoUrl = usePhotoUrls(people.map((p) => p.photo_path))
   const sorted = useMemo(
     () =>
       [...(links ?? [])].sort(
@@ -99,6 +101,8 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
             const p = byId.get(l.person_id)
             return (
               <li key={l.id}>
+                <div className="pp-person">
+                <Avatar name={p?.name ?? '?'} url={photoUrl(p?.photo_path)} size={40} />
                 <div className="pp-who">
                   <Link to={`/people?person=${l.person_id}`}>
                     <strong>{p?.name ?? '…'}</strong>
@@ -116,6 +120,7 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
                   {p && needsW9(p) && !p.w9_drive_file_id && l.role !== 'contact' && (
                     <span className="w9-missing small">⚠ No W-9</span>
                   )}
+                </div>
                 </div>
                 <select
                   className={`role-select role-${l.role}`}

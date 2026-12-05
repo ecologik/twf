@@ -4,6 +4,7 @@ import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import { ROLES, roleName, type ProjectPerson } from './links'
 import PersonPanel from './PersonPanel'
+import { Avatar, usePhotoUrls } from './photos'
 import { PERSON_COLUMNS, RECORD_TYPES, cityLine, needsW9, recordTypeName, type Person, type RecordType } from './types'
 
 export default function PeopleList() {
@@ -64,6 +65,7 @@ export default function PeopleList() {
   }, [people, type, search])
 
   const missingW9 = useMemo(() => (people ?? []).filter((p) => needsW9(p) && !p.w9_drive_file_id).length, [people])
+  const photoUrl = usePhotoUrls((people ?? []).map((p) => p.photo_path))
   const current = open && open !== 'new' ? (people ?? []).find((p) => p.id === open) ?? null : null
 
   function saved(p: Person) {
@@ -159,10 +161,15 @@ export default function PeopleList() {
                   onClick={() => setOpen(p.id)}
                 >
                   <td>
-                    <button type="button" className="link-button person-name" onClick={() => setOpen(p.id)}>
-                      <strong>{p.name}</strong>
-                    </button>
-                    {p.title && <div className="muted small">{p.title}</div>}
+                    <div className="person-cell">
+                      <Avatar name={p.name} url={photoUrl(p.photo_path)} />
+                      <div>
+                        <button type="button" className="link-button person-name" onClick={() => setOpen(p.id)}>
+                          <strong>{p.name}</strong>
+                        </button>
+                        {p.title && <div className="muted small">{p.title}</div>}
+                      </div>
+                    </div>
                   </td>
                   <td>
                     <span className="type-chip">{recordTypeName(p.record_type)}</span>
@@ -209,6 +216,9 @@ export default function PeopleList() {
           newType={type || undefined}
           onClose={() => setOpen(null)}
           onSaved={saved}
+          onPhotoChange={(personId, path) =>
+            setPeople((prev) => (prev ?? []).map((x) => (x.id === personId ? { ...x, photo_path: path } : x)))
+          }
           onLinksChange={(personId, mine) =>
             setLinks((all) => [...all.filter((l) => l.person_id !== personId), ...mine])
           }

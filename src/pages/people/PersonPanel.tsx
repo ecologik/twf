@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import DriveDialog from '../projects/DriveDialog'
 import type { ProjectPerson } from './links'
 import PersonProjects from './PersonProjects'
+import { Avatar, removePersonPhoto, uploadPersonPhoto, usePhotoUrls } from './photos'
 import { PERSON_COLUMNS, RECORD_TYPES, emptyPerson, needsW9, recordTypeName, type Person, type PersonDraft, type RecordType } from './types'
 
 /** Remembers the Drive folder W-9s were last picked from, so the next pick starts there. */
@@ -22,10 +23,12 @@ export default function PersonPanel({
   onSaved,
   onDeleted,
   onLinksChange,
+  onPhotoChange,
 }: {
   person: Person | null
   newType?: RecordType
   onLinksChange?: (personId: string, links: ProjectPerson[]) => void
+  onPhotoChange?: (personId: string, path: string | null) => void
   onClose: () => void
   onSaved: (p: Person) => void
   onDeleted: (id: string) => void
@@ -34,6 +37,40 @@ export default function PersonPanel({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [browsing, setBrowsing] = useState(false)
+  const [photoPath, setPhotoPath] = useState(person?.photo_path ?? null)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoError, setPhotoError] = useState<string | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const photoUrl = usePhotoUrls([photoPath])
+
+  async function pickPhoto(file: File | undefined) {
+    if (!file || !person) return
+    setPhotoBusy(true)
+    setPhotoError(null)
+    try {
+      const path = await uploadPersonPhoto(person.id, file, photoPath)
+      setPhotoPath(path)
+      onPhotoChange?.(person.id, path)
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : String(e))
+    }
+    setPhotoBusy(false)
+    if (fileInput.current) fileInput.current.value = ''
+  }
+
+  async function dropPhoto() {
+    if (!person || !photoPath || !window.confirm('Remove this photo?')) return
+    setPhotoBusy(true)
+    setPhotoError(null)
+    try {
+      await removePersonPhoto(person.id, photoPath)
+      setPhotoPath(null)
+      onPhotoChange?.(person.id, null)
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : String(e))
+    }
+    setPhotoBusy(false)
+  }
 
   const original = person ? toDraft(person) : emptyPerson(newType)
   const dirty = JSON.stringify(draft) !== JSON.stringify(original)
@@ -96,7 +133,16 @@ export default function PersonPanel({
       <aside className="person-panel" role="dialog" aria-label={person ? person.name : 'New person'}>
         <form onSubmit={save} className="person-panel-form">
           <div className="person-panel-head">
-            <div>
+            <button
+              type="button"
+              className="avatar-button"
+              onClick={() => person && fileInput.current?.click()}
+              disabled={!person || photoBusy}
+              title={person ? (photoPath ? 'Change photo' : 'Upload a photo') : 'Add the person first'}
+            >
+              <Avatar name={draft.name || '?'} url={photoUrl(photoPath)} size={72} />
+            </button>
+            <div className="person-panel-title">
               <div className="person-panel-eyebrow">{eyebrow}</div>
               <h2>{draft.name.trim() || (person ? person.name : 'New person')}</h2>
               {draft.organization && <div className="muted small">{draft.organization}</div>}
@@ -105,6 +151,37 @@ export default function PersonPanel({
           </div>
 
           <div className="person-panel-body">
+            <section>
+              <h3 className="person-section">Photo</h3>
+              {person ? (
+                <div className="photo-row">
+                  <div className="stack">
+                    <div className="form-actions">
+                      <button type="button" onClick={() => fileInput.current?.click()} disabled={photoBusy}>
+                        {photoBusy ? 'Saving…' : photoPath ? 'Change photo…' : 'Upload photo…'}
+                      </button>
+                      {photoPath && (
+                        <button type="button" className="link-button small" onClick={dropPhoto} disabled={photoBusy}>
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <span className="muted small">JPEG or PNG. Saved straight away, shrunk to 600px.</span>
+                    {photoError && <span className="error small">{photoError}</span>}
+                  </div>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    hidden
+                    onChange={(e) => pickPhoto(e.target.files?.[0])}
+                  />
+                </div>
+              ) : (
+                <p className="muted small">Add the person first, then upload their photo.</p>
+              )}
+            </section>
+
             <section>
               <h3 className="person-section">Person</h3>
               <div className="person-grid">
@@ -241,6 +318,6 @@ export default function PersonPanel({
 
 function toDraft(p: Person): PersonDraft {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { id, created_at, updated_at, ...rest } = p
+  const { id, created_at, updated_at, photo_path, ...rest } = p
   return rest
 }
