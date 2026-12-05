@@ -55,3 +55,6 @@ A project's Load model tab imports results from an EPA Region 5 load-reduction w
 
 ## Overview
 `/` is the admin landing dashboard (`src/pages/overview/Overview.tsx`, "Overview" first in the grey row). Live tiles come only from existing data: acres and feet measured from `projects.map_shapes` (`src/lib/geo.ts`, spherical, no map library), load model totals, HUC-10 counts, stage counts, data gaps and recent activity. Funding tiles and the expenditure chart are "Not tracked yet" placeholders until the Funding section exists; never put sample numbers on them.
+
+## Notes
+A project's Notes tab (`src/pages/projects/NotesTab.tsx`) posts notes to `public.project_notes` (admin only; a trigger sets the author and their name; authors can delete their own). Typing `@` lists the people on the project (`project_people`) plus all staff; a tag is stored in the body as `@[Name](person id)` (rendered as a chip linking to `/people?person=<id>`) and as a `project_note_tags` row. After posting, the page calls the `notify-tags` Edge Function (JWT checks on, admins only), which claims each tag once and emails the person through SendGrid (same secrets as `notify-signup`), reply-to the author; staff get a link to the project, others just the text. `email_status` records sent / no email / error and shows under the note.

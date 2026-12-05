@@ -783,3 +783,34 @@ table.co-table th, table.co-table td { padding-left: 0.5rem; padding-right: 0.5r
 .pc-list li { grid-template-columns: minmax(220px, 1fr) auto auto; }
 .pc-orphans { margin: 0.6rem 0 0; }
 .pc-orphans a { color: inherit; }
+
+/* Project Notes tab */
+.notes-tab { max-width: 980px; }
+.notes-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.notes-head .card-title span { font-weight: 400; margin-left: 0.4rem; font-family: var(--font-body); }
+.note-composer { margin: 0.5rem 0 1rem; }
+.note-input-wrap { position: relative; }
+.note-input-wrap textarea { width: 100%; resize: vertical; min-height: 4.5rem; font: inherit; }
+.note-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 0.4rem; }
+.tag-menu {
+  position: absolute; left: 0; top: 100%; z-index: 20; min-width: 280px; max-width: 100%; margin-top: 2px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); padding: 0.25rem; display: flex; flex-direction: column;
+}
+.tag-menu > p { margin: 0.4rem 0.5rem; }
+button.tag-option { display: flex; align-items: center; gap: 0.5rem; text-align: left; border: 0; background: none; padding: 0.35rem 0.5rem; border-radius: 6px; }
+button.tag-option.on { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.tag-noemail { margin-left: auto; }
+.notes-list { list-style: none; margin: 0; padding: 0; }
+.notes-list li { display: flex; gap: 0.75rem; padding: 0.75rem 0; border-top: 1px solid var(--border); }
+.note-main { flex: 1; min-width: 0; }
+.note-meta { display: flex; align-items: baseline; gap: 0.5rem; }
+.note-delete { margin-left: auto; color: var(--muted, #777); }
+.note-body { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-tags { margin: 0.3rem 0 0; }
+a.tag-chip {
+  display: inline-block; padding: 0 0.4rem; border-radius: 4px; text-decoration: none; font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent);
+}
+a.tag-chip:hover { background: color-mix(in srgb, var(--accent) 24%, var(--surface)); }
+.notes-foot { margin: 0.75rem 0 0; padding-top: 0.75rem; border-top: 1px solid var(--border); }
