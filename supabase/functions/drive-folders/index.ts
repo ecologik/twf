@@ -3,16 +3,24 @@
 // shared drive) is shared with. Staff never sign in to Google for this, so it
 // works the same for Google and email+password users.
 //
-// POST { parent?: string } with the caller's Supabase session (JWT verified).
-// Only admins get an answer. Returns the folder and its sub-folders:
-//   { folder: { id, name }, root: boolean, folders: [{ id, name }] }
-// With no parent it starts at DRIVE_ROOT_FOLDER_ID. A parent must be the root
-// or inside it, so browsing never leaves TWF's projects folder.
+// POST with the caller's Supabase session (JWT verified). Only admins get an
+// answer. Every folder or file must be the root or inside it, so browsing
+// never leaves TWF's projects folder.
+//
+//   { parent?, images? }            list a folder (default DRIVE_ROOT_FOLDER_ID):
+//     -> { folder: { id, name }, root, folders: [{ id, name }],
+//          images?: [{ id, name, thumb }] }   thumb is a small data: URL
+//   { action: 'cover', projectId, fileId }
+//     copies that Drive image into the project-covers bucket and sets
+//     projects.cover_path / cover_drive_file_id  -> { cover_path }
+//   { action: 'clear-cover', projectId }  removes the cover -> { cover_path: null }
 //
 // Secrets (Supabase dashboard > Edge Functions > Secrets), see docs/drive-setup.md:
 //   GOOGLE_SERVICE_ACCOUNT  the service account's whole JSON key file
 //   DRIVE_ROOT_FOLDER_ID    folder (or shared drive) ID where browsing starts
-// SUPABASE_URL and SUPABASE_ANON_KEY are provided automatically.
+// SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided
+// automatically. The service role is used only for the cover copy, after the
+// admin check.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -88,9 +96,94 @@ async function drive(path: string, params: Record<string, string>) {
   return body
 }
 
-type DriveFile = { id: string; name: string; mimeType: string; parents?: string[] }
+type DriveFile = { id: string; name: string; mimeType: string; parents?: string[]; thumbnailLink?: string; size?: string }
 
-const getFile = (id: string): Promise<DriveFile> => drive(`files/${id}`, { fields: 'id,name,mimeType,parents' })
+const getFile = (id: string): Promise<DriveFile> =>
+  drive(`files/${id}`, { fields: 'id,name,mimeType,parents,thumbnailLink,size' })
+
+const UUID = /^[0-9a-f-]{36}$/i
+const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+
+/** Fetches a Drive thumbnail at the given size (longest side), with the service account's token. */
+async function thumbnail(link: string, size: number): Promise<{ bytes: Uint8Array; type: string } | null> {
+  const r = await fetch(link.replace(/=s\d+$/, '') + `=s${size}`, {
+    headers: { Authorization: `Bearer ${await googleToken()}` },
+  })
+  const type = (r.headers.get('content-type') ?? '').split(';')[0]
+  if (!r.ok || !type.startsWith('image/')) return null
+  return { bytes: new Uint8Array(await r.arrayBuffer()), type }
+}
+
+function dataUrl(bytes: Uint8Array, type: string) {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${type};base64,${btoa(bin)}`
+}
+
+async function listImages(parent: string) {
+  const page = await drive('files', {
+    q: `'${parent}' in parents and mimeType contains 'image/' and trashed = false`,
+    fields: 'files(id,name,thumbnailLink)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '60',
+    includeItemsFromAllDrives: 'true',
+  })
+  const files = page.files as DriveFile[]
+  const out: { id: string; name: string; thumb: string | null }[] = []
+  for (let i = 0; i < files.length; i += 8) {
+    out.push(
+      ...(await Promise.all(
+        files.slice(i, i + 8).map(async (f) => {
+          const t = f.thumbnailLink ? await thumbnail(f.thumbnailLink, 320).catch(() => null) : null
+          return { id: f.id, name: f.name, thumb: t ? dataUrl(t.bytes, t.type) : null }
+        }),
+      )),
+    )
+  }
+  return out
+}
+
+/** Copies a Drive image into the project-covers bucket and points the project at it. */
+async function setCover(projectId: string, fileId: string | null, root: string) {
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    auth: { persistSession: false },
+  })
+  const { data: project, error } = await admin.from('projects').select('id, cover_path').eq('id', projectId).maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!project) return json({ error: 'That project was not found.' }, 404)
+
+  let path: string | null = null
+  if (fileId) {
+    const file = await getFile(fileId)
+    if (!file.mimeType.startsWith('image/')) return json({ error: 'That file is not an image.' }, 400)
+    if (!(await insideRoot(file, root))) return json({ error: "That image is outside TWF's projects folder." }, 403)
+
+    // A large thumbnail is a web-friendly JPEG/PNG even for HEIC or huge
+    // camera files; fall back to the original if Drive has no thumbnail.
+    let img = file.thumbnailLink ? await thumbnail(file.thumbnailLink, 1600).catch(() => null) : null
+    if (!img && COVER_TYPES.includes(file.mimeType) && Number(file.size ?? 0) < 10_000_000) {
+      const r = await fetch(`${DRIVE}/files/${fileId}?alt=media&supportsAllDrives=true`, {
+        headers: { Authorization: `Bearer ${await googleToken()}` },
+      })
+      if (r.ok) img = { bytes: new Uint8Array(await r.arrayBuffer()), type: file.mimeType }
+    }
+    if (!img || !COVER_TYPES.includes(img.type)) {
+      return json({ error: "Drive couldn't give a web image for that file. Try a JPEG or PNG." }, 422)
+    }
+    const ext = img.type.split('/')[1].replace('jpeg', 'jpg')
+    path = `${projectId}/${fileId}-${Date.now()}.${ext}`
+    const up = await admin.storage.from('project-covers').upload(path, img.bytes, { contentType: img.type })
+    if (up.error) throw new Error(up.error.message)
+  }
+
+  const { error: updError } = await admin
+    .from('projects')
+    .update({ cover_path: path, cover_drive_file_id: fileId })
+    .eq('id', projectId)
+  if (updError) throw new Error(updError.message)
+  if (project.cover_path) await admin.storage.from('project-covers').remove([project.cover_path])
+  return json({ cover_path: path })
+}
 
 /** True if `id` is the root or one of its descendants (walks up at most 20 levels). */
 async function insideRoot(file: DriveFile, root: string): Promise<boolean> {
@@ -120,13 +213,28 @@ Deno.serve(async (req) => {
   const root = Deno.env.get('DRIVE_ROOT_FOLDER_ID')?.trim()
   if (!root) return json({ error: 'Drive browsing is not set up yet (DRIVE_ROOT_FOLDER_ID secret missing).' }, 500)
 
-  let parent: string = root
+  let body: Record<string, unknown> = {}
   try {
-    const p = (await req.json())?.parent
-    if (p != null) parent = String(p)
+    body = (await req.json()) ?? {}
   } catch {
-    /* empty body: start at the root */
+    /* empty body: list the root */
   }
+
+  if (body.action === 'cover' || body.action === 'clear-cover') {
+    const projectId = String(body.projectId ?? '')
+    const fileId = body.action === 'cover' ? String(body.fileId ?? '') : null
+    if (!UUID.test(projectId)) return json({ error: 'Bad project ID.' }, 400)
+    if (fileId !== null && !ID.test(fileId)) return json({ error: 'Bad file ID.' }, 400)
+    try {
+      return await setCover(projectId, fileId, root)
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      if (status === 404) return json({ error: "Drive can't find that image. Check it is shared with the service account." }, 404)
+      return json({ error: e instanceof Error ? e.message : String(e) }, 502)
+    }
+  }
+
+  const parent = body.parent != null ? String(body.parent) : root
   if (!ID.test(parent)) return json({ error: 'Bad folder ID.' }, 400)
 
   try {
@@ -159,7 +267,8 @@ Deno.serve(async (req) => {
       pageToken = page.nextPageToken ?? ''
     } while (pageToken && folders.length < 5000)
 
-    return json({ folder: { id: folder.id, name: folder.name }, root: parent === root, folders })
+    const images = body.images ? await listImages(parent) : undefined
+    return json({ folder: { id: folder.id, name: folder.name }, root: parent === root, folders, images })
   } catch (e) {
     const status = (e as { status?: number }).status
     const msg = e instanceof Error ? e.message : String(e)
