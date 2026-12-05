@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
+import { ROLES, roleName, type ProjectPerson } from './links'
 import PersonPanel from './PersonPanel'
 import { PERSON_COLUMNS, RECORD_TYPES, cityLine, needsW9, recordTypeName, type Person, type RecordType } from './types'
 
@@ -9,8 +11,11 @@ export default function PeopleList() {
   const [error, setError] = useState<string | null>(null)
   const [type, setType] = useState<RecordType | ''>('') // '' = all
   const [search, setSearch] = useState('')
-  // The side panel: a person's id, 'new', or closed.
-  const [open, setOpen] = useState<string | null>(null)
+  const [links, setLinks] = useState<Pick<ProjectPerson, 'project_id' | 'person_id' | 'role'>[]>([])
+  // The side panel: a person's id, 'new', or closed. Kept in ?person= so a project page can link here.
+  const [params, setParams] = useSearchParams()
+  const open = params.get('person')
+  const setOpen = (v: string | null) => setParams(v ? { person: v } : {}, { replace: true })
 
   useEffect(() => {
     supabase
@@ -21,7 +26,22 @@ export default function PeopleList() {
         if (error) setError(error.message)
         else setPeople((data ?? []) as Person[])
       })
+    supabase
+      .from('project_people')
+      .select('project_id, person_id, role')
+      .then(({ data }) => setLinks((data ?? []) as typeof links))
   }, [])
+
+  /** Per person: how many projects, and which roles they hold (in role order). */
+  const onProjects = useMemo(() => {
+    const m = new Map<string, { projects: Set<string>; roles: Set<string> }>()
+    for (const l of links) {
+      if (!m.has(l.person_id)) m.set(l.person_id, { projects: new Set(), roles: new Set() })
+      m.get(l.person_id)!.projects.add(l.project_id)
+      m.get(l.person_id)!.roles.add(l.role)
+    }
+    return m
+  }, [links])
 
   const counts = useMemo(() => {
     const m = new Map<string, number>()
@@ -125,6 +145,8 @@ export default function PeopleList() {
                 <th>Type</th>
                 <th>Organization</th>
                 <th>Address</th>
+                <th className="num">Projects</th>
+                <th>Roles held</th>
                 <th>W-9</th>
                 <th>Contact</th>
               </tr>
@@ -146,7 +168,7 @@ export default function PeopleList() {
                     <span className="type-chip">{recordTypeName(p.record_type)}</span>
                   </td>
                   <td>{p.organization ?? <span className="muted">—</span>}</td>
-                  <td className="small">
+                  <td className="small nowrap">
                     {p.street || cityLine(p) ? (
                       <>
                         {p.street && <div>{p.street}</div>}
@@ -155,6 +177,14 @@ export default function PeopleList() {
                     ) : (
                       <span className="muted">—</span>
                     )}
+                  </td>
+                  <td className="num">{onProjects.get(p.id)?.projects.size ?? 0}</td>
+                  <td>
+                    <span className="role-chips">
+                      {ROLES.filter((r) => onProjects.get(p.id)?.roles.has(r.id)).map((r) => (
+                        <span key={r.id} className={`role-chip role-${r.id}`}>{roleName(r.id)}</span>
+                      ))}
+                    </span>
                   </td>
                   <td className="small" onClick={(e) => p.w9_drive_file_id && e.stopPropagation()}>
                     <W9Status person={p} />
@@ -171,13 +201,17 @@ export default function PeopleList() {
         )
       )}
 
-      {open && (
+      {/* Wait for the list, so a ?person= link opens that person rather than an empty form. */}
+      {open && people && (open === 'new' || current) && (
         <PersonPanel
           key={open}
           person={current}
           newType={type || undefined}
           onClose={() => setOpen(null)}
           onSaved={saved}
+          onLinksChange={(personId, mine) =>
+            setLinks((all) => [...all.filter((l) => l.person_id !== personId), ...mine])
+          }
           onDeleted={(id) => {
             setPeople((prev) => (prev ?? []).filter((x) => x.id !== id))
             setOpen(null)

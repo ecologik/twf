@@ -10,6 +10,7 @@ import { clearProjectCover, setProjectCover } from '../../lib/driveFolders'
 import { driveFolderId, driveFolderUrl } from './drive'
 import MapTab from './MapTab'
 import LoadModelTab from './LoadModelTab'
+import PeopleTab from './PeopleTab'
 import PublicImages from './PublicImages'
 import type { FeatureCollection } from 'geojson'
 import StageBar from './StageBar'
@@ -49,6 +50,7 @@ export default function ProjectForm() {
   const [coverError, setCoverError] = useState<string | null>(null)
   const [mapShapes, setMapShapes] = useState<FeatureCollection | null>(null)
   const [loadCount, setLoadCount] = useState<number | null>(null)
+  const [peopleCount, setPeopleCount] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
@@ -66,6 +68,15 @@ export default function ProjectForm() {
   const tabParam = params.get('tab')
   const tab: TabKey = PROJECT_TABS.some((t) => t.key === tabParam) ? (tabParam as TabKey) : 'overview'
   const setTab = (t: TabKey) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })
+
+  useEffect(() => {
+    if (isNew) return
+    supabase
+      .from('project_people')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', id)
+      .then(({ count }) => setPeopleCount(count ?? null))
+  }, [id, isNew])
 
   useEffect(() => {
     if (isNew) return
@@ -271,7 +282,7 @@ export default function ProjectForm() {
 
       {/* A new project gets the other tabs once it has been saved. */}
       {!isNew && <StageBar stage={stage} busy={stageBusy} error={stageError} onChange={moveStage} />}
-      {!isNew && <ProjectTabs active={tab} onChange={setTab} counts={{ map: mapShapes?.features.length || undefined, load: loadCount || undefined }} />}
+      {!isNew && <ProjectTabs active={tab} onChange={setTab} counts={{ map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined }} />}
 
       {tab === 'map' && id ? (
         <MapTab
@@ -284,6 +295,8 @@ export default function ProjectForm() {
         />
       ) : tab === 'load' && id ? (
         <LoadModelTab projectId={id} onCount={setLoadCount} />
+      ) : tab === 'people' && id ? (
+        <PeopleTab projectId={id} onCount={setPeopleCount} />
       ) : tab !== 'overview' ? (
         <TabPlaceholder tab={tab} />
       ) : (
