@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import ContractorPanel from './ContractorPanel'
+import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
+import { driveFileUrl } from '../../lib/driveFolders'
 import InsuranceCell from './InsuranceCell'
 import { Logo, useLogoUrls } from './logos'
 import { useContractorData } from './data'
@@ -15,7 +17,24 @@ import {
   type Contractor,
 } from './types'
 
+const LIST_COLUMNS: ColumnDef[] = [
+  { id: 'name', label: 'Firm', always: true },
+  { id: 'people', label: 'People' },
+  { id: 'practices', label: 'Practices' },
+  { id: 'active', label: 'Active projects' },
+  { id: 'fy', label: 'This FY' },
+  { id: 'on_time', label: 'On-time' },
+  { id: 'invoice', label: 'Days to invoice' },
+  { id: 'change_orders', label: 'Change orders', default: false },
+  { id: 'insurance', label: 'Insurance' },
+  { id: 'w9', label: 'W-9', default: false },
+  { id: 'contact', label: 'Contact', default: false },
+  { id: 'rating', label: 'Rating' },
+]
+
 export default function ContractorList() {
+  const cols = useListColumns('contractors', LIST_COLUMNS)
+  const show = cols.show
   const data = useContractorData()
   const { contractors, setContractors, setPeople, error, peopleOf, practicesOf, activeOf, unmatched } = data
   const [params, setParams] = useSearchParams()
@@ -161,21 +180,27 @@ export default function ContractorList() {
           <div className="card co-table-card">
             <div className="card-title-row">
               <h2 className="card-title">All contractors</h2>
-              <span className="muted small">Click a firm for its project book</span>
+              <span className="card-title-actions">
+                <span className="muted small">Click a firm for its project book</span>
+                <ColumnPicker {...cols.picker} />
+              </span>
             </div>
             <div className="table-scroll">
               <table className="list co-table">
                 <thead>
                   <tr>
                     <th>Firm</th>
-                    <th>People</th>
-                    <th>Practices</th>
-                    <th className="num">Active</th>
-                    <th className="num">This FY</th>
-                    <th>On-time</th>
-                    <th className="num" title="Average days to invoice">Invoice</th>
-                    <th>Insurance</th>
-                    <th>Rating</th>
+                    {show('people') && <th>People</th>}
+                    {show('practices') && <th>Practices</th>}
+                    {show('active') && <th className="num">Active</th>}
+                    {show('fy') && <th className="num">This FY</th>}
+                    {show('on_time') && <th>On-time</th>}
+                    {show('invoice') && <th className="num" title="Average days to invoice">Invoice</th>}
+                    {show('change_orders') && <th className="num">Change orders</th>}
+                    {show('insurance') && <th>Insurance</th>}
+                    {show('w9') && <th>W-9</th>}
+                    {show('contact') && <th>Contact</th>}
+                    {show('rating') && <th>Rating</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -194,6 +219,7 @@ export default function ContractorList() {
                           </div>
                         </div>
                       </td>
+                      {show('people') && (
                       <td>
                         <span className="co-people">
                           {peopleOf(c.id).map((p) => (
@@ -209,6 +235,8 @@ export default function ContractorList() {
                           {peopleOf(c.id).length === 0 && <span className="muted small">none</span>}
                         </span>
                       </td>
+                      )}
+                      {show('practices') && (
                       <td>
                         <span className="type-tags">
                           {practicesOf(c.id).map((t) => (
@@ -219,8 +247,14 @@ export default function ContractorList() {
                           ))}
                         </span>
                       </td>
+                      )}
+                      {show('active') && (
                       <td className="num">{activeOf(c.id)}</td>
+                      )}
+                      {show('fy') && (
                       <td className="num">{c.contracted_fy != null ? money(c.contracted_fy) : <span className="muted">—</span>}</td>
+                      )}
+                      {show('on_time') && (
                       <td>
                         {c.on_time_pct != null ? (
                           <span className="meter-row">
@@ -233,15 +267,43 @@ export default function ContractorList() {
                           <span className="muted">—</span>
                         )}
                       </td>
+                      )}
+                      {show('invoice') && (
                       <td className={`num${c.invoice_days != null && c.invoice_days > INVOICE_MAX_DAYS ? ' warn-text' : ''}`}>
                         {c.invoice_days ?? <span className="muted">—</span>}
                       </td>
+                      )}
+                      {show('change_orders') && (
+                        <td className="num">{c.change_order_pct != null ? pct(c.change_order_pct) : <span className="muted">—</span>}</td>
+                      )}
+                      {show('insurance') && (
                       <td className="nowrap">
                         <InsuranceCell c={c} />
                       </td>
+                      )}
+                      {show('w9') && (
+                        <td className="small" onClick={(e) => c.w9_drive_file_id && e.stopPropagation()}>
+                          {c.w9_drive_file_id ? (
+                            <a className="w9-on-file" href={driveFileUrl(c.w9_drive_file_id)} target="_blank" rel="noreferrer">
+                              ✓ On file
+                            </a>
+                          ) : (
+                            <span className="w9-missing">⚠ Missing</span>
+                          )}
+                        </td>
+                      )}
+                      {show('contact') && (
+                        <td className="small">
+                          {c.email && <div>{c.email}</div>}
+                          {c.phone && <div className="muted">{c.phone}</div>}
+                          {!c.email && !c.phone && <span className="muted">—</span>}
+                        </td>
+                      )}
+                      {show('rating') && (
                       <td>
                         <span className={`rating-chip rating-${c.rating}`}>{ratingName(c.rating)}</span>
                       </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

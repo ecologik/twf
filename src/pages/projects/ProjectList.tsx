@@ -11,6 +11,22 @@ import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../../map/leaflet'
 import { StageCell } from './StageBar'
 import { STAGES } from './stages'
 import { PROJECT_COLUMNS, type Project } from './types'
+import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
+
+const LIST_COLUMNS: ColumnDef[] = [
+  { id: 'name', label: 'Project', always: true },
+  { id: 'location', label: 'Location' },
+  { id: 'description', label: 'Description', default: false },
+  { id: 'stage', label: 'Stage' },
+  { id: 'huc10', label: 'Watershed (HUC-10)' },
+  { id: 'huc8', label: 'Watershed (HUC-8)', default: false },
+  { id: 'type', label: 'Project type' },
+  { id: 'updated', label: 'Last updated', default: false },
+  { id: 'public', label: 'Public' },
+]
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+const clip = (t: string, n = 120) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t)
 
 const NONE = '__none__'
 
@@ -35,6 +51,8 @@ export default function ProjectList() {
   const [picked, setPicked] = useState<Set<string>>(new Set()) // practice type pills; empty = all
   const [stages, setStages] = useState<Set<string>>(new Set()) // stage pills; empty = all
   const [showMap, setShowMap] = useState(false)
+  const cols = useListColumns('projects', LIST_COLUMNS)
+  const show = cols.show
 
   useEffect(() => {
     supabase
@@ -162,6 +180,7 @@ export default function ProjectList() {
       <div className="page-head">
         <h1>Projects</h1>
         <div className="form-actions">
+          <ColumnPicker {...cols.picker} />
           <button
             type="button"
             className={`map-toggle${showMap ? ' active' : ''}`}
@@ -269,11 +288,14 @@ export default function ProjectList() {
               <thead>
                 <tr>
                   <th>Project</th>
-                  <th>Location</th>
-                  <th>Stage</th>
-                  <th>Watershed (HUC-10)</th>
-                  <th>Project type</th>
-                  <th className="public-col" title="Shown on the public map">Public</th>
+                  {show('location') && <th>Location</th>}
+                  {show('description') && <th>Description</th>}
+                  {show('stage') && <th>Stage</th>}
+                  {show('huc10') && <th>Watershed (HUC-10)</th>}
+                  {show('huc8') && <th>Watershed (HUC-8)</th>}
+                  {show('type') && <th>Project type</th>}
+                  {show('updated') && <th>Last updated</th>}
+                  {show('public') && <th className="public-col" title="Shown on the public map">Public</th>}
                 </tr>
               </thead>
               <tbody>
@@ -284,11 +306,18 @@ export default function ProjectList() {
                         <strong>{p.name}</strong>
                       </Link>
                     </td>
-                    <td className="muted">{p.location ?? '—'}</td>
-                    <td>
-                      <StageCell stage={p.stage} />
-                    </td>
-                    <td className="muted small">{p.huc10 ? hucLabel(p.huc10_name, p.huc10) : '—'}</td>
+                    {show('location') && <td className="muted">{p.location ?? '—'}</td>}
+                    {show('description') && (
+                      <td className="muted small list-desc">{p.description ? clip(p.description) : '—'}</td>
+                    )}
+                    {show('stage') && (
+                      <td>
+                        <StageCell stage={p.stage} />
+                      </td>
+                    )}
+                    {show('huc10') && <td className="muted small">{p.huc10 ? hucLabel(p.huc10_name, p.huc10) : '—'}</td>}
+                    {show('huc8') && <td className="muted small">{p.huc8 ? hucLabel(p.huc8_name, p.huc8) : '—'}</td>}
+                    {show('type') && (
                     <td>
                       {typesOf(p.id).length ? (
                         <span className="type-tags">
@@ -303,6 +332,9 @@ export default function ProjectList() {
                         <span className="muted small">—</span>
                       )}
                     </td>
+                    )}
+                    {show('updated') && <td className="muted small nowrap">{shortDate(p.updated_at)}</td>}
+                    {show('public') && (
                     <td className="public-col" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
@@ -312,6 +344,7 @@ export default function ProjectList() {
                         title={p.latitude == null ? 'Needs a location before it shows on the public map' : 'Show on the public map'}
                       />
                     </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

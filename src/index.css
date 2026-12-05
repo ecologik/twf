@@ -842,3 +842,23 @@ button.tag-bell-item {
 button.tag-bell-item:hover { background: var(--bg); }
 button.tag-bell-item.unread { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); box-shadow: inset 3px 0 0 var(--accent); }
 .tag-bell-snippet { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Column picker (Projects, People, Contractors lists) */
+.column-picker { position: relative; display: inline-block; }
+button.column-picker-button { display: inline-flex; align-items: center; gap: 0.4rem; }
+button.column-picker-button.active { border-color: var(--accent); color: var(--accent); }
+.column-picker-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 1000; min-width: 220px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.12); padding: 0.5rem 0.75rem 0.6rem;
+  display: flex; flex-direction: column; gap: 0.15rem; text-align: left;
+  text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text);
+}
+.column-picker-head { font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 0.2rem; }
+.column-picker-menu label { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; font-size: 0.9rem; padding: 0.2rem 0; cursor: pointer; white-space: nowrap; }
+.column-picker-menu label input { margin: 0; width: auto; }
+.column-picker-menu label.always { color: var(--muted); cursor: default; }
+.column-picker-menu button.link { align-self: flex-start; margin-top: 0.35rem; font-size: 0.85rem; }
+.column-picker-menu button.link:disabled { color: var(--muted); text-decoration: none; }
+.list-desc { max-width: 22rem; }
+.card-title-actions { display: flex; align-items: center; gap: 0.75rem; }
