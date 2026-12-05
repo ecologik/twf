@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase'
 import { UNSET_COLOR, usePracticeTypes } from '../../lib/practices'
 import BaseLayers from '../../map/BaseLayers'
 import { downloadBlob, mapToPng } from '../../map/exportPng'
+import { saveMapToDrive } from '../../lib/driveFolders'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../../map/leaflet'
 import { colorPin, styleFor } from '../../map/pins'
 
@@ -139,7 +140,7 @@ function DrawTools({
 /**
  * The project's Map tab: draw areas, lines and points, tag each with a
  * practice type and a label, save them with the project, and download the
- * view as a PNG.
+ * view as a PNG (also saved to the project's Drive folder, under "Maps").
  */
 export default function MapTab({
   projectId,
@@ -147,6 +148,7 @@ export default function MapTab({
   center,
   initial,
   huc10,
+  driveFolderId,
   onSaved,
 }: {
   projectId: string
@@ -155,6 +157,8 @@ export default function MapTab({
   initial: FeatureCollection | null
   /** The project's watershed, drawn a little stronger than its neighbours. */
   huc10?: string | null
+  /** The project's Drive folder; when set, the PNG is also saved in its Maps sub-folder. */
+  driveFolderId?: string | null
   onSaved: (fc: FeatureCollection | null) => void
 }) {
   const layers = useRef(new Map<number, L.Layer>())
@@ -162,8 +166,8 @@ export default function MapTab({
   const [map, setMap] = useState<L.Map | null>(null)
   const [shapes, setShapes] = useState<Shape[]>([])
   const [dirty, setDirty] = useState(false)
-  const [busy, setBusy] = useState<'save' | 'png' | null>(null)
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
+  const [busy, setBusy] = useState<'save' | 'png' | 'drive' | null>(null)
+  const [message, setMessage] = useState<{ text: string; error?: boolean; link?: string } | null>(null)
   // New shapes start with the practice picked most recently, since staff
   // usually draw several of the same kind in a row.
   const lastPractice = useRef<string | null>(null)
@@ -251,6 +255,18 @@ export default function MapTab({
       const blob = await mapToPng(map, exportShapes, projectName)
       const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project'
       downloadBlob(blob, `${slug}-map.png`)
+      if (driveFolderId) {
+        setBusy('drive')
+        const d = new Date()
+        const pad = (n: number) => String(n).padStart(2, '0')
+        const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}`
+        try {
+          const f = await saveMapToDrive(driveFolderId, `${slug}-map ${stamp}.png`, blob)
+          setMessage({ text: `Also saved to Drive: Maps/${f.name}`, link: f.url })
+        } catch (e) {
+          setMessage({ text: `Downloaded, but not saved to Drive: ${e instanceof Error ? e.message : e}`, error: true })
+        }
+      }
     } catch (e) {
       setMessage({
         text: `Couldn't make the image (${e instanceof Error ? e.message : e}). Try switching between Satellite and Streets.`,
@@ -283,7 +299,7 @@ export default function MapTab({
         <p className="muted small">
           Use the tools on the left to draw an area, a line or a point, then pick its practice in the list. Edit, move
           and erase are below the drawing tools. The PNG shows exactly what the map shows, so zoom and pan to frame it
-          first.
+          first.{driveFolderId ? ' It is also saved in the project’s Drive folder, under Maps.' : ''}
         </p>
       </div>
 
@@ -334,13 +350,23 @@ export default function MapTab({
             ))}
           </ul>
         )}
-        {message && <p className={message.error ? 'error small' : 'notice small'}>{message.text}</p>}
+        {message && (
+          <p className={message.error ? 'error small' : 'notice small'}>
+            {message.text}
+            {message.link && (
+              <>
+                {' '}
+                <a href={message.link} target="_blank" rel="noreferrer">Open ↗</a>
+              </>
+            )}
+          </p>
+        )}
         <div className="form-actions">
           <button type="button" className="primary" onClick={save} disabled={!dirty || busy !== null}>
             {busy === 'save' ? 'Saving…' : 'Save shapes'}
           </button>
           <button type="button" onClick={download} disabled={!map || busy !== null}>
-            {busy === 'png' ? 'Making image…' : 'Download PNG'}
+            {busy === 'png' ? 'Making image…' : busy === 'drive' ? 'Saving to Drive…' : 'Download PNG'}
           </button>
         </div>
         {dirty && <p className="muted small">Unsaved changes.</p>}

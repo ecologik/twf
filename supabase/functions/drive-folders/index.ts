@@ -16,6 +16,11 @@
 //     copies that Drive image into the project-covers bucket and sets
 //     projects.cover_path / cover_drive_file_id  -> { cover_path }
 //   { action: 'clear-cover', projectId }  removes the cover -> { cover_path: null }
+//   { action: 'save-map', folderId, name, png }   png is base64; saves it in the
+//     folder's "Maps" sub-folder (made if missing) -> { file: { id, name, url } }
+//
+// Writing needs the service account to be a Contributor (or above) on the
+// shared drive; with Viewer, save-map fails and everything else still works.
 //   { action: 'add-public-images', projectId, fileIds: [...] }  (up to 20)
 //     copies those Drive images into the project-images bucket and adds
 //     project_public_images rows  -> { images: [rows], errors: [{ fileId, error }] }
@@ -66,7 +71,7 @@ async function googleToken(): Promise<string> {
     b64url(
       JSON.stringify({
         iss: sa.client_email,
-        scope: 'https://www.googleapis.com/auth/drive.readonly',
+        scope: 'https://www.googleapis.com/auth/drive',
         aud: tokenUri,
         iat: now,
         exp: now + 3600,
@@ -198,6 +203,57 @@ async function webImage(fileId: string, root: string): Promise<{ bytes: Uint8Arr
     throw new UserError("Drive couldn't give a web image for that file. Try a JPEG or PNG.", 422)
   }
   return { ...img, ext: img.type.split('/')[1].replace('jpeg', 'jpg') }
+}
+
+async function drivePost(url: string, init: { body: BodyInit; contentType: string }) {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await googleToken()}`, 'Content-Type': init.contentType },
+    body: init.body,
+  })
+  const body = await r.json()
+  if (!r.ok) throw Object.assign(new Error(body?.error?.message ?? r.statusText), { status: r.status })
+  return body
+}
+
+/** Saves a PNG into `<folder>/Maps`, making the Maps folder if it isn't there. */
+async function saveMap(folderId: string, name: string, b64: string, root: string) {
+  const folder = await getFile(folderId)
+  if (folder.mimeType !== FOLDER) return json({ error: "The project's Drive link isn't a folder." }, 400)
+  if (!(await insideRoot(folder, root))) {
+    return json({ error: "The project's Drive folder is outside TWF's projects folder, so the map wasn't saved there." }, 403)
+  }
+
+  const found = await drive('files', {
+    q: `'${folderId}' in parents and name = 'Maps' and mimeType = '${FOLDER}' and trashed = false`,
+    fields: 'files(id)',
+    includeItemsFromAllDrives: 'true',
+  })
+  let mapsId: string = found.files[0]?.id
+  if (!mapsId) {
+    mapsId = (
+      await drivePost(`${DRIVE}/files?supportsAllDrives=true&fields=id`, {
+        contentType: 'application/json',
+        body: JSON.stringify({ name: 'Maps', mimeType: FOLDER, parents: [folderId] }),
+      })
+    ).id
+  }
+
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+  const boundary = 'twf' + crypto.randomUUID()
+  const meta = JSON.stringify({ name, mimeType: 'image/png', parents: [mapsId] })
+  const enc = new TextEncoder()
+  const body = new Blob([
+    enc.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n`),
+    enc.encode(`--${boundary}\r\nContent-Type: image/png\r\n\r\n`),
+    bytes,
+    enc.encode(`\r\n--${boundary}--`),
+  ])
+  const file = await drivePost(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink',
+    { contentType: `multipart/related; boundary=${boundary}`, body },
+  )
+  return json({ file: { id: file.id, name: file.name, url: file.webViewLink } })
 }
 
 /** Copies a Drive image into the project-covers bucket and points the project at it. */
@@ -343,6 +399,25 @@ Deno.serve(async (req) => {
       if (e instanceof UserError) return json({ error: e.message }, e.status)
       const status = (e as { status?: number }).status
       if (status === 404) return json({ error: "Drive can't find that image. Check it is shared with the service account." }, 404)
+      return json({ error: e instanceof Error ? e.message : String(e) }, 502)
+    }
+  }
+
+  if (body.action === 'save-map') {
+    const folderId = String(body.folderId ?? '')
+    const name = String(body.name ?? '').replace(/[\\/:*?"<>|\n\r]/g, '-').slice(0, 120)
+    const png = String(body.png ?? '')
+    if (!ID.test(folderId)) return json({ error: 'Bad folder ID.' }, 400)
+    if (!name.endsWith('.png') || !png) return json({ error: 'Missing image.' }, 400)
+    if (png.length > 20_000_000) return json({ error: 'That image is too large to save to Drive.' }, 413)
+    try {
+      return await saveMap(folderId, name, png, root)
+    } catch (e) {
+      const status = (e as { status?: number }).status
+      if (status === 403) {
+        return json({ error: "The service account can't add files to TWF's Drive yet. Give it Contributor access on the shared drive." }, 403)
+      }
+      if (status === 404) return json({ error: "Drive can't find the project's folder." }, 404)
       return json({ error: e instanceof Error ? e.message : String(e) }, 502)
     }
   }
