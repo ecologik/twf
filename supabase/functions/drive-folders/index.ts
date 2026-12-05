@@ -19,7 +19,7 @@
 //   { action: 'save-map', folderId, name, png }   png is base64; saves it in the
 //     folder's "Maps" sub-folder (made if missing) -> { file: { id, name, url } }
 //   { action: 'maps', folderId }   the Maps sub-folder and its newest images
-//     -> { folder: { id, url } | null, files: [{ id, name, url, modified }] }
+//     -> { folder: { id, url } | null, files: [{ id, name, url, modified, thumb }] }
 //
 // Writing needs the service account to be a Contributor (or above) on the
 // shared drive; with Viewer, save-map fails and everything else still works.
@@ -236,20 +236,20 @@ async function listMaps(folderId: string, root: string) {
   if (!mapsId) return json({ folder: null, files: [] })
   const page = await drive('files', {
     q: `'${mapsId}' in parents and mimeType contains 'image/' and trashed = false`,
-    fields: 'files(id,name,webViewLink,createdTime)',
+    fields: 'files(id,name,webViewLink,createdTime,thumbnailLink)',
     orderBy: 'createdTime desc',
-    pageSize: '5',
+    pageSize: '6',
     includeItemsFromAllDrives: 'true',
   })
-  return json({
-    folder: { id: mapsId, url: `https://drive.google.com/drive/folders/${mapsId}` },
-    files: (page.files as { id: string; name: string; webViewLink: string; createdTime: string }[]).map((f) => ({
-      id: f.id,
-      name: f.name,
-      url: f.webViewLink,
-      modified: f.createdTime,
-    })),
-  })
+  type F = { id: string; name: string; webViewLink: string; createdTime: string; thumbnailLink?: string }
+  const files = await Promise.all(
+    (page.files as F[]).map(async (f) => {
+      // A just-uploaded file may not have a thumbnail yet; the page shows its name instead.
+      const t = f.thumbnailLink ? await thumbnail(f.thumbnailLink, 320).catch(() => null) : null
+      return { id: f.id, name: f.name, url: f.webViewLink, modified: f.createdTime, thumb: t ? dataUrl(t.bytes, t.type) : null }
+    }),
+  )
+  return json({ folder: { id: mapsId, url: `https://drive.google.com/drive/folders/${mapsId}` }, files })
 }
 
 async function saveMap(folderId: string, name: string, b64: string, root: string) {
