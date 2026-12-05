@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import ContractorPanel from './ContractorPanel'
 import InsuranceCell from './InsuranceCell'
+import { Logo, useLogoUrls } from './logos'
 import { useContractorData } from './data'
 import {
   INVOICE_MAX_DAYS,
@@ -42,6 +43,7 @@ export default function ContractorList() {
         ),
     [rows],
   )
+  const logoUrl = useLogoUrls(rows.map((c) => c.logo_path))
   const current = open && open !== 'new' ? rows.find((c) => c.id === open) ?? null : null
 
   function saved(c: Contractor) {
@@ -169,9 +171,9 @@ export default function ContractorList() {
                     <th>People</th>
                     <th>Practices</th>
                     <th className="num">Active</th>
-                    <th className="num">Contracted FY</th>
+                    <th className="num">This FY</th>
                     <th>On-time</th>
-                    <th className="num">Invoice days</th>
+                    <th className="num" title="Average days to invoice">Invoice</th>
                     <th>Insurance</th>
                     <th>Rating</th>
                   </tr>
@@ -180,11 +182,16 @@ export default function ContractorList() {
                   {rows.map((c) => (
                     <tr key={c.id} className={`clickable${open === c.id ? ' selected' : ''}`} onClick={() => setOpen(c.id)}>
                       <td>
-                        <strong>{c.name}</strong>
-                        <div className="muted small">
-                          {[[c.city, c.state].filter(Boolean).join(', '), c.partner_since && `partner since ${c.partner_since}`]
-                            .filter(Boolean)
-                            .join(' · ')}
+                        <div className="co-firm">
+                          <Logo name={c.name} url={logoUrl(c.logo_path)} size={36} />
+                          <div>
+                            <strong>{c.name}</strong>
+                            <div className="muted small">
+                              {[[c.city, c.state].filter(Boolean).join(', '), c.partner_since && `partner since ${c.partner_since}`]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td>
@@ -251,6 +258,9 @@ export default function ContractorList() {
           onClose={() => setOpen(null)}
           onSaved={saved}
           onPeopleChange={setPeople}
+          onLogoChange={(id, path) =>
+            setContractors((prev) => (prev ?? []).map((x) => (x.id === id ? { ...x, logo_path: path } : x)))
+          }
           onDeleted={(id) => {
             setContractors((prev) => (prev ?? []).filter((x) => x.id !== id))
             setPeople((prev) => prev.map((p) => (p.contractor_id === id ? { ...p, contractor_id: null } : p)))
