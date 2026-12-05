@@ -1,17 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import { ROLES, roleName, type ProjectPerson } from './links'
 import PersonPanel from './PersonPanel'
 import { Avatar, usePhotoUrls } from './photos'
-import { PERSON_COLUMNS, RECORD_TYPES, cityLine, needsW9, recordTypeName, type Person, type RecordType } from './types'
+import {
+  PERSON_COLUMNS,
+  RECORD_TYPES,
+  cityLine,
+  needsW9,
+  recordTypeName,
+  unmatchedContractor,
+  type Company,
+  type Person,
+  type RecordType,
+} from './types'
 
 export default function PeopleList() {
   const [people, setPeople] = useState<Person[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [type, setType] = useState<RecordType | ''>('') // '' = all
   const [search, setSearch] = useState('')
+  const [companies, setCompanies] = useState<Company[]>([])
   const [links, setLinks] = useState<Pick<ProjectPerson, 'project_id' | 'person_id' | 'role'>[]>([])
   // The side panel: a person's id, 'new', or closed. Kept in ?person= so a project page can link here.
   const [params, setParams] = useSearchParams()
@@ -27,6 +38,11 @@ export default function PeopleList() {
         if (error) setError(error.message)
         else setPeople((data ?? []) as Person[])
       })
+    supabase
+      .from('contractors')
+      .select('id, name')
+      .order('name')
+      .then(({ data }) => setCompanies((data ?? []) as Company[]))
     supabase
       .from('project_people')
       .select('project_id, person_id, role')
@@ -50,6 +66,9 @@ export default function PeopleList() {
     return m
   }, [people])
 
+  const companyName = useMemo(() => new Map(companies.map((c) => [c.id, c.name])), [companies])
+  const unmatched = useMemo(() => (people ?? []).filter(unmatchedContractor), [people])
+
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
     const order = new Map(RECORD_TYPES.map((t, i) => [t.id as string, i]))
@@ -58,11 +77,11 @@ export default function PeopleList() {
       .filter(
         (p) =>
           !q ||
-          [p.name, p.title, p.organization, p.email, p.phone, p.street, p.city]
+          [p.name, p.title, p.organization, p.contractor_id ? companyName.get(p.contractor_id) : null, p.email, p.phone, p.street, p.city]
             .some((v) => v?.toLowerCase().includes(q)),
       )
       .sort((a, b) => (order.get(a.record_type)! - order.get(b.record_type)!) || a.name.localeCompare(b.name))
-  }, [people, type, search])
+  }, [people, type, search, companyName])
 
   const missingW9 = useMemo(() => (people ?? []).filter((p) => needsW9(p) && !p.w9_drive_file_id).length, [people])
   const photoUrl = usePhotoUrls((people ?? []).map((p) => p.photo_path))
@@ -98,6 +117,25 @@ export default function PeopleList() {
 
       {error && <p className="error">{error}</p>}
       {people === null && !error && <p className="muted">Loading…</p>}
+
+      {unmatched.length > 0 && (
+        <div className="card unmatched-card">
+          <strong className="warn-text">
+            ⚠ {unmatched.length} contractor{unmatched.length === 1 ? '' : 's'} not matched to a company
+          </strong>
+          <p className="muted small">
+            {unmatched.map((p) => p.name).join(', ')}: a person recorded as a contractor has to belong to a contracting
+            company, or the invoice has nowhere to go and the insurance check has nothing to check.
+          </p>
+          <div className="form-actions">
+            {unmatched.map((p) => (
+              <button key={p.id} type="button" onClick={() => setOpen(p.id)}>
+                Match {p.name.split(' ')[0]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {people && people.length > 0 && (
         <div className="list-filters people-filters">
@@ -174,7 +212,23 @@ export default function PeopleList() {
                   <td>
                     <span className="type-chip">{recordTypeName(p.record_type)}</span>
                   </td>
-                  <td>{p.organization ?? <span className="muted">—</span>}</td>
+                  <td>
+                    {p.record_type === 'contractor' ? (
+                      p.contractor_id && companyName.has(p.contractor_id) ? (
+                        <Link
+                          to={`/contractors?contractor=${p.contractor_id}`}
+                          className="company-link"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {companyName.get(p.contractor_id)}
+                        </Link>
+                      ) : (
+                        <span className="warn-text small">⚠ No company</span>
+                      )
+                    ) : (
+                      p.organization ?? <span className="muted">—</span>
+                    )}
+                  </td>
                   <td className="small nowrap">
                     {p.street || cityLine(p) ? (
                       <>
@@ -214,6 +268,7 @@ export default function PeopleList() {
           key={open}
           person={current}
           newType={type || undefined}
+          companies={companies}
           onClose={() => setOpen(null)}
           onSaved={saved}
           onPhotoChange={(personId, path) =>

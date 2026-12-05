@@ -19,6 +19,7 @@ const PublicMap = lazy(() => import('./pages/public/PublicMap'))
 const Overview = lazy(() => import('./pages/overview/Overview'))
 const PracticeTypes = lazy(() => import('./pages/admin/PracticeTypes'))
 const PeopleList = lazy(() => import('./pages/people/PeopleList'))
+const ContractorList = lazy(() => import('./pages/contractors/ContractorList'))
 import { SECTIONS } from './nav/sections'
 
 function Nav() {
@@ -89,7 +90,8 @@ function App() {
               <Route path="/projects/:id" element={<RequireRole allow={['admin']}><ProjectForm /></RequireRole>} />
               <Route path="/map" element={<RequireRole allow={['admin']}><AllProjectsMap /></RequireRole>} />
               <Route path="/people" element={<RequireRole allow={['admin']}><PeopleList /></RequireRole>} />
-              {SECTIONS.filter((s) => !['/', '/projects', '/map', '/people', '/public'].includes(s.path)).map((s) => (
+              <Route path="/contractors" element={<RequireRole allow={['admin']}><ContractorList /></RequireRole>} />
+              {SECTIONS.filter((s) => !['/', '/projects', '/map', '/people', '/contractors', '/public'].includes(s.path)).map((s) => (
                 <Route
                   key={s.path}
                   path={s.path}
