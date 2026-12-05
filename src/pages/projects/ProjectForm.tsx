@@ -50,6 +50,7 @@ export default function ProjectForm() {
   const [loadCount, setLoadCount] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [savedAt, setSavedAt] = useState<Date | null>(null)
   const [picking, setPicking] = useState(false)
   const [stage, setStage] = useState('planning')
   const [isPublic, setIsPublic] = useState(false)
@@ -195,6 +196,7 @@ export default function ProjectForm() {
     if (driveLink.trim() && !folderId) return setError("That doesn't look like a Google Drive folder link.")
 
     setBusy(true)
+    setSavedAt(null)
     // Make sure the watershed matches the pin being saved. If USGS can't be
     // reached, save without one; it is looked up again next time the project opens.
     let h: HucInfo | null = null
@@ -214,13 +216,26 @@ export default function ProjectForm() {
       huc10_name: h?.huc10_name ?? null,
       huc8_name: h?.huc8_name ?? null,
     }
-    const { error } = isNew
-      ? await supabase.from('projects').insert(row)
-      : await supabase.from('projects').update(row).eq('id', id)
+    if (isNew) {
+      // A new project opens on its own page, where the other tabs appear.
+      const { data, error } = await supabase.from('projects').insert(row).select('id').single()
+      setBusy(false)
+      if (error) setError(error.message)
+      else navigate(`/projects/${data.id}`, { replace: true })
+      return
+    }
+    const { error } = await supabase.from('projects').update(row).eq('id', id)
     setBusy(false)
-    if (error) setError(error.message)
-    else navigate('/projects')
+    if (error) return setError(error.message)
+    // Stay on the project and say it saved.
+    setSavedName(row.name)
+    setSavedAt(new Date())
   }
+
+  // The "Saved" note goes away as soon as anything is changed again.
+  useEffect(() => {
+    setSavedAt(null)
+  }, [name, location, description, lat, lng, driveLink, isPublic])
 
   /** The stage saves straight away, like the prototype's rail. */
   async function moveStage(next: string) {
@@ -454,7 +469,12 @@ export default function ProjectForm() {
             {error && <p className="error">{error}</p>}
             <div className="form-actions">
               <button type="submit" className="primary" disabled={busy}>{isNew ? 'Add project' : 'Save'}</button>
-              <button type="button" onClick={() => navigate('/projects')} disabled={busy}>Cancel</button>
+              {savedAt && (
+                <span className="saved-note" role="status">
+                  ✓ Saved at {savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                </span>
+              )}
+              {isNew && <button type="button" onClick={() => navigate('/projects')} disabled={busy}>Cancel</button>}
               {!isNew && <button type="button" className="danger" onClick={remove} disabled={busy}>Delete</button>}
             </div>
           </div>
