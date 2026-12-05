@@ -49,6 +49,13 @@ npx -y supabase functions deploy drive-folders --project-ref jhowpquqdmdjwviqnjl
 (Unlike `notify-signup`, this one keeps JWT checks on: only signed-in admins may call it.)
 Then `.\deploy.ps1` to put the new Browse dialog live. No `.env.local` changes are needed.
 
+## Cover images
+**Choose from Drive** on the Cover image card opens the project's own Drive folder and shows its images.
+The picked image is copied (as a 1600px web image) into the private `project-covers` Storage bucket, so
+the page doesn't depend on Drive to show it. This needs the migration
+`supabase/migrations/20261205000000_project_covers.sql` (run it in the SQL Editor) and the latest
+`drive-folders` function deployed.
+
 ## Checking it
 Open any project, click **Browse Drive…**. You should see the projects folder's sub-folders. Open the
 project's folder and click **Use this folder**, then **Save**. Errors show in the dialog:

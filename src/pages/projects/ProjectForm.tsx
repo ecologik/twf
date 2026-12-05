@@ -5,7 +5,8 @@ import LocationDialog from '../../map/LocationDialog'
 import type { LatLng } from '../../map/MapPicker'
 import PinIcon from '../../map/PinIcon'
 import { hucLabel, lookupHuc, type HucInfo } from '../../map/huc'
-import DriveFolderDialog from './DriveFolderDialog'
+import DriveDialog from './DriveDialog'
+import { clearProjectCover, setProjectCover } from '../../lib/driveFolders'
 import { driveFolderId, driveFolderUrl } from './drive'
 import MapTab from './MapTab'
 import LoadModelTab from './LoadModelTab'
@@ -40,6 +41,11 @@ export default function ProjectForm() {
   const [driveLink, setDriveLink] = useState('')
   const [driveName, setDriveName] = useState<string | null>(null)
   const [browsing, setBrowsing] = useState(false)
+  const [coverPath, setCoverPath] = useState<string | null>(null)
+  const [coverUrl, setCoverUrl] = useState<string | null>(null)
+  const [choosingCover, setChoosingCover] = useState(false)
+  const [coverBusy, setCoverBusy] = useState(false)
+  const [coverError, setCoverError] = useState<string | null>(null)
   const [mapShapes, setMapShapes] = useState<FeatureCollection | null>(null)
   const [loadCount, setLoadCount] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -77,6 +83,7 @@ export default function ProjectForm() {
           setIsPublic(!!p.is_public)
           setMapShapes(p.map_shapes)
           setDriveLink(p.drive_folder_id ? driveFolderUrl(p.drive_folder_id) : '')
+          setCoverPath(p.cover_path)
           setLocation(p.location ?? '')
           setDescription(p.description ?? '')
           setLat(p.latitude?.toString() ?? '')
@@ -133,6 +140,36 @@ export default function ProjectForm() {
   }, [loaded, pinKey, hucFor, findHuc])
 
   const folderId = driveFolderId(driveLink)
+
+  // Covers live in a private bucket; show them through a short-lived signed URL.
+  useEffect(() => {
+    if (!coverPath) return setCoverUrl(null)
+    let live = true
+    supabase.storage
+      .from('project-covers')
+      .createSignedUrl(coverPath, 3600)
+      .then(({ data }) => live && setCoverUrl(data?.signedUrl ?? null))
+    return () => {
+      live = false
+    }
+  }, [coverPath])
+
+  async function changeCover(fileId: string | null) {
+    if (!id) return
+    setChoosingCover(false)
+    setCoverBusy(true)
+    setCoverError(null)
+    try {
+      if (fileId) setCoverPath(await setProjectCover(id, fileId))
+      else {
+        await clearProjectCover(id)
+        setCoverPath(null)
+      }
+    } catch (e) {
+      setCoverError(e instanceof Error ? e.message : String(e))
+    }
+    setCoverBusy(false)
+  }
 
 
   const onPick = useCallback((p: LatLng | null) => {
@@ -238,19 +275,52 @@ export default function ProjectForm() {
           <div className="stack">
             <section className="card cover-card">
               <h2 className="card-title">Cover image</h2>
-              <div className="cover-empty">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <circle cx="9" cy="10" r="2" />
-                  <path d="m21 16-5-5-9 9" />
-                </svg>
-                <strong>No cover yet</strong>
-                <p className="muted small">Pick an image from this project's Drive folder, or upload a new one. Coming soon.</p>
-                <div className="form-actions">
-                  <button type="button" className="primary" disabled>Choose from Drive</button>
-                  <button type="button" disabled>Upload</button>
+              {coverUrl ? (
+                <div className="cover-image">
+                  <img src={coverUrl} alt={`Cover for ${savedName || name}`} />
+                  <div className="form-actions">
+                    <button type="button" onClick={() => setChoosingCover(true)} disabled={coverBusy || !folderId}>
+                      {coverBusy ? 'Saving…' : 'Change'}
+                    </button>
+                    <button type="button" onClick={() => changeCover(null)} disabled={coverBusy}>Remove</button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="cover-empty">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <circle cx="9" cy="10" r="2" />
+                    <path d="m21 16-5-5-9 9" />
+                  </svg>
+                  <strong>{coverBusy ? 'Saving cover…' : 'No cover yet'}</strong>
+                  <p className="muted small">
+                    {isNew
+                      ? 'Save the project first, then pick a cover from its Drive folder.'
+                      : folderId
+                        ? "Pick an image from this project's Drive folder."
+                        : 'Set the Google Drive folder below first, then pick a cover from it.'}
+                  </p>
+                  <div className="form-actions">
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={isNew || !folderId || coverBusy}
+                      onClick={() => setChoosingCover(true)}
+                    >
+                      Choose from Drive
+                    </button>
+                  </div>
+                </div>
+              )}
+              {coverError && <p className="error small">{coverError}</p>}
+              {choosingCover && folderId && (
+                <DriveDialog
+                  mode="image"
+                  start={folderId}
+                  onClose={() => setChoosingCover(false)}
+                  onPick={(f) => changeCover(f.id)}
+                />
+              )}
             </section>
             <section className="card drive-card">
               <h2 className="card-title">Google Drive folder</h2>
@@ -272,7 +342,8 @@ export default function ProjectForm() {
                 Browse Drive…
               </button>
               {browsing && (
-                <DriveFolderDialog
+                <DriveDialog
+                  mode="folder"
                   onClose={() => setBrowsing(false)}
                   onPick={(f) => {
                     setDriveLink(driveFolderUrl(f.id))
