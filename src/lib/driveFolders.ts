@@ -82,3 +82,8 @@ export async function saveMapToDrive(folderId: string, name: string, png: Blob) 
     (r) => r.file,
   )
 }
+
+export type SavedMaps = { folder: { id: string; url: string } | null; files: { id: string; name: string; url: string; modified: string }[] }
+
+/** The project folder's Maps sub-folder and its newest few images. */
+export const listSavedMaps = (folderId: string) => call<SavedMaps>({ action: 'maps', folderId })

@@ -862,3 +862,8 @@ button.column-picker-button.active { border-color: var(--accent); color: var(--a
 .column-picker-menu button.link:disabled { color: var(--muted); text-decoration: none; }
 .list-desc { max-width: 22rem; }
 .card-title-actions { display: flex; align-items: center; gap: 0.75rem; }
+
+.saved-maps { border-top: 1px solid var(--border); padding-top: 0.6rem; margin-top: 0.25rem; }
+.saved-maps-head { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; }
+.saved-maps ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.saved-maps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -9,7 +9,7 @@ import { supabase } from '../../lib/supabase'
 import { UNSET_COLOR, usePracticeTypes } from '../../lib/practices'
 import BaseLayers from '../../map/BaseLayers'
 import { downloadBlob, mapToPng } from '../../map/exportPng'
-import { saveMapToDrive } from '../../lib/driveFolders'
+import { listSavedMaps, saveMapToDrive, type SavedMaps } from '../../lib/driveFolders'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../../map/leaflet'
 import { colorPin, styleFor } from '../../map/pins'
 
@@ -168,6 +168,20 @@ export default function MapTab({
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState<'save' | 'png' | 'drive' | null>(null)
   const [message, setMessage] = useState<{ text: string; error?: boolean; link?: string } | null>(null)
+  const [saved, setSaved] = useState<SavedMaps | null>(null)
+  const [savedTick, setSavedTick] = useState(0)
+
+  // Links to the maps already saved in the project's Drive folder (newest first).
+  useEffect(() => {
+    if (!driveFolderId) return setSaved(null)
+    let live = true
+    listSavedMaps(driveFolderId)
+      .then((m) => live && setSaved(m))
+      .catch(() => live && setSaved(null))
+    return () => {
+      live = false
+    }
+  }, [driveFolderId, savedTick])
   // New shapes start with the practice picked most recently, since staff
   // usually draw several of the same kind in a row.
   const lastPractice = useRef<string | null>(null)
@@ -263,6 +277,7 @@ export default function MapTab({
         try {
           const f = await saveMapToDrive(driveFolderId, `${slug}-map ${stamp}.png`, blob)
           setMessage({ text: `Also saved to Drive: Maps/${f.name}`, link: f.url })
+          setSavedTick((t) => t + 1)
         } catch (e) {
           setMessage({ text: `Downloaded, but not saved to Drive: ${e instanceof Error ? e.message : e}`, error: true })
         }
@@ -370,6 +385,22 @@ export default function MapTab({
           </button>
         </div>
         {dirty && <p className="muted small">Unsaved changes.</p>}
+        {saved?.folder && saved.files.length > 0 && (
+          <div className="saved-maps small">
+            <div className="saved-maps-head">
+              <strong>Saved maps in Drive</strong>
+              <a href={saved.folder.url} target="_blank" rel="noreferrer">Maps folder ↗</a>
+            </div>
+            <ul>
+              {saved.files.map((f) => (
+                <li key={f.id}>
+                  <a href={f.url} target="_blank" rel="noreferrer">{f.name}</a>
+                  <span className="muted"> · {new Date(f.modified).toLocaleDateString()}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p className="muted small">
           Missing a practice? Admins can add one in <Link to="/admin/practices">Practice types</Link>.
         </p>
