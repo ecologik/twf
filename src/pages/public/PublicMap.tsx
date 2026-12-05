@@ -28,13 +28,22 @@ export type PublicProject = {
   cover_path: string | null
   /** Signed URL for the cover, added after loading (not from the function). */
   cover_url?: string | null
+  /** Photos picked on the project page, in order (paths in the project-images bucket). */
+  photos: PublicPhoto[]
+}
+
+export type PublicPhoto = {
+  path: string
+  caption: string | null
+  /** Signed URL, added after loading (not from the function). */
+  url?: string | null
 }
 
 const PIN = colorPin('#0e3853') // TWF navy
 const PIN_SELECTED = colorPin('#8ac641') // TWF green
 
-/** Width of the drawer in px (keep in step with .public-drawer in index.css). */
-const DRAWER_WIDTH = 420
+/** Width of the drawer in px: a third of the window, at least 420 (keep in step with .public-drawer in index.css). */
+const drawerWidth = () => Math.min(window.innerWidth, Math.max(420, window.innerWidth / 3))
 /** Longest description shown on a card before it is cut with an ellipsis. */
 const CARD_DESCRIPTION_CHARS = 160
 
@@ -68,7 +77,7 @@ function MapBehaviour({
     // The drawer covers the browser's right edge; keep the pin in the part of
     // the map it doesn't cover (if any of the map is left uncovered).
     const box = map.getContainer().getBoundingClientRect()
-    const drawerLeft = window.innerWidth - Math.min(DRAWER_WIDTH, window.innerWidth)
+    const drawerLeft = window.innerWidth - drawerWidth()
     const covered = Math.max(0, box.right - drawerLeft)
     if (covered > box.width - 120) return
     map.panInside([selected.latitude, selected.longitude], {
@@ -129,7 +138,62 @@ function Card({ project, active, onOpen }: { project: PublicProject; active: boo
   )
 }
 
+/** Full-screen carousel over the drawer: arrows (and arrow keys) step through, Escape closes. */
+function Carousel({ photos, start, onClose }: { photos: PublicPhoto[]; start: number; onClose: () => void }) {
+  const [i, setI] = useState(start)
+  const n = photos.length
+  const step = (d: number) => setI((x) => (x + d + n) % n)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    closeRef.current?.focus()
+    // Capture phase, so Escape closes only the carousel and not the drawer too.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      else if (e.key === 'ArrowRight') step(1)
+      else if (e.key === 'ArrowLeft') step(-1)
+      else return
+      e.stopPropagation()
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const photo = photos[i]
+  return (
+    <div className="carousel" role="dialog" aria-modal="true" aria-label="Photos" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <button ref={closeRef} type="button" className="carousel-close" onClick={onClose} aria-label="Close photos">
+        ×
+      </button>
+      <figure className="carousel-figure">
+        {photo.url ? <img src={photo.url} alt={photo.caption ?? ''} /> : <div className="carousel-missing">Photo unavailable</div>}
+        <figcaption>
+          {photo.caption && <span>{photo.caption}</span>}
+          {n > 1 && (
+            <span className="carousel-count">
+              {i + 1} of {n}
+            </span>
+          )}
+        </figcaption>
+      </figure>
+      {n > 1 && (
+        <>
+          <button type="button" className="carousel-nav prev" onClick={() => step(-1)} aria-label="Previous photo">
+            ‹
+          </button>
+          <button type="button" className="carousel-nav next" onClick={() => step(1)} aria-label="Next photo">
+            ›
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Drawer({ project, onClose }: { project: PublicProject; onClose: () => void }) {
+  const [viewing, setViewing] = useState<number | null>(null)
   const hasLoad = project.sediment_tons != null || project.phosphorus_lb != null || project.nitrogen_lb != null
   return (
     <aside className="public-drawer" role="dialog" aria-label={project.name}>
@@ -145,6 +209,18 @@ function Drawer({ project, onClose }: { project: PublicProject; onClose: () => v
 
       <div className="public-drawer-body">
         <Photo project={project} className="public-drawer-photo" />
+
+        {project.photos.length > 0 && (
+          <ul className="public-drawer-thumbs" aria-label="Photos">
+            {project.photos.map((ph, i) => (
+              <li key={ph.path}>
+                <button type="button" onClick={() => setViewing(i)} title={ph.caption ?? undefined} aria-label={ph.caption ? `Photo: ${ph.caption}` : `Photo ${i + 1}`}>
+                  {ph.url ? <img src={ph.url} alt="" loading="lazy" /> : <span />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {project.practices.length > 0 && (
           <div className="type-tags">
@@ -197,6 +273,7 @@ function Drawer({ project, onClose }: { project: PublicProject; onClose: () => v
           </section>
         )}
       </div>
+      {viewing != null && <Carousel photos={project.photos} start={viewing} onClose={() => setViewing(null)} />}
     </aside>
   )
 }
@@ -215,12 +292,19 @@ export default function PublicMap() {
     supabase.rpc('public_projects').then(async ({ data, error }) => {
       if (error) return setError(error.message)
       const rows = (data ?? []) as PublicProject[]
-      // Covers sit in a private bucket; public projects' covers can be signed by anyone.
+      for (const p of rows) p.photos ??= []
+      // Covers and photos sit in private buckets; public projects' ones can be signed by anyone.
       const paths = rows.map((p) => p.cover_path).filter((x): x is string => !!x)
-      if (paths.length) {
-        const { data: signed } = await supabase.storage.from('project-covers').createSignedUrls(paths, 6 * 3600)
-        const url = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]))
-        for (const p of rows) p.cover_url = p.cover_path ? url.get(p.cover_path) ?? null : null
+      const photoPaths = rows.flatMap((p) => p.photos.map((ph) => ph.path))
+      const [covers, photos] = await Promise.all([
+        paths.length ? supabase.storage.from('project-covers').createSignedUrls(paths, 6 * 3600) : null,
+        photoPaths.length ? supabase.storage.from('project-images').createSignedUrls(photoPaths, 6 * 3600) : null,
+      ])
+      const url = new Map((covers?.data ?? []).map((s) => [s.path, s.signedUrl]))
+      const photoUrl = new Map((photos?.data ?? []).map((s) => [s.path, s.signedUrl]))
+      for (const p of rows) {
+        p.cover_url = p.cover_path ? url.get(p.cover_path) ?? null : null
+        for (const ph of p.photos) ph.url = photoUrl.get(ph.path) ?? null
       }
       setProjects(rows)
     })
