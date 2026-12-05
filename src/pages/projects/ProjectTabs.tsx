@@ -8,7 +8,7 @@ export const PROJECT_TABS: { key: TabKey; label: string; blurb: string }[] = [
   { key: 'map', label: 'Map', blurb: '' },
   { key: 'funding', label: 'Funding', blurb: 'Which grants and funds pay for this project, and how much has been spent.' },
   { key: 'people', label: 'People', blurb: 'Landowners, partners and contractors on this project, and why each one is on it.' },
-  { key: 'notes', label: 'Notes', blurb: 'Site visit notes and photos.' },
+  { key: 'notes', label: 'Notes', blurb: 'Site visit notes, with @-tags for people on the project.' },
 ]
 
 /**
@@ -45,7 +45,7 @@ export default function ProjectTabs({
 
 export function TabPlaceholder({ tab }: { tab: TabKey }) {
   const t = PROJECT_TABS.find((x) => x.key === tab)!
-  // Map, Load model and People have their own components; the rest show this until they're built.
+  // Map, Load model, People and Notes have their own components; the rest show this until they're built.
   return (
     <section className="card tab-placeholder">
       <h2 className="card-title">{t.label}</h2>

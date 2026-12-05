@@ -11,6 +11,7 @@ import { driveFolderId, driveFolderUrl } from './drive'
 import MapTab from './MapTab'
 import LoadModelTab from './LoadModelTab'
 import PeopleTab from './PeopleTab'
+import NotesTab from './NotesTab'
 import PublicImages from './PublicImages'
 import type { FeatureCollection } from 'geojson'
 import StageBar from './StageBar'
@@ -51,6 +52,7 @@ export default function ProjectForm() {
   const [mapShapes, setMapShapes] = useState<FeatureCollection | null>(null)
   const [loadCount, setLoadCount] = useState<number | null>(null)
   const [peopleCount, setPeopleCount] = useState<number | null>(null)
+  const [notesCount, setNotesCount] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
@@ -282,7 +284,7 @@ export default function ProjectForm() {
 
       {/* A new project gets the other tabs once it has been saved. */}
       {!isNew && <StageBar stage={stage} busy={stageBusy} error={stageError} onChange={moveStage} />}
-      {!isNew && <ProjectTabs active={tab} onChange={setTab} counts={{ map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined }} />}
+      {!isNew && <ProjectTabs active={tab} onChange={setTab} counts={{ map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined, notes: notesCount || undefined }} />}
 
       {tab === 'map' && id ? (
         <MapTab
@@ -297,6 +299,8 @@ export default function ProjectForm() {
         <LoadModelTab projectId={id} onCount={setLoadCount} />
       ) : tab === 'people' && id ? (
         <PeopleTab projectId={id} onCount={setPeopleCount} />
+      ) : tab === 'notes' && id ? (
+        <NotesTab projectId={id} onCount={setNotesCount} />
       ) : tab !== 'overview' ? (
         <TabPlaceholder tab={tab} />
       ) : (
