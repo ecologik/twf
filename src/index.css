@@ -764,3 +764,16 @@ a.small-button { font-size: 0.9rem; }
 }
 table.co-table th { white-space: nowrap; }
 table.co-table td:first-child { min-width: 14rem; }
+.co-firm { display: flex; align-items: center; gap: 0.7rem; }
+.co-logo {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 8px; background: #fff; padding: 3px;
+}
+.co-logo img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.co-logo-initials { background: color-mix(in srgb, var(--twf-navy) 10%, var(--surface)); color: var(--twf-navy); font-weight: 700; font-family: var(--font-heading); padding: 0; }
+@media (prefers-color-scheme: dark) { .co-logo-initials { color: #9cc3e0; } }
+button.avatar-button:not(:disabled):hover .co-logo { box-shadow: 0 0 0 3px var(--accent); }
+table.co-table td.nowrap, table.co-table td:last-child { white-space: nowrap; }
+table.co-table td:first-child { min-width: 13rem; }
+table.co-table .meter { width: 48px; }
+table.co-table th, table.co-table td { padding-left: 0.5rem; padding-right: 0.5rem; }

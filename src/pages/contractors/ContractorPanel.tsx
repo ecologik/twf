@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
@@ -6,6 +6,7 @@ import { stageName } from '../projects/stages'
 import DriveDialog from '../projects/DriveDialog'
 import type { CompanyPerson, useContractorData } from './data'
 import InsuranceCell from './InsuranceCell'
+import { Logo, removeLogo, uploadLogo, useLogoUrls } from './logos'
 import {
   CONTRACTOR_COLUMNS,
   normalize,
@@ -42,6 +43,7 @@ export default function ContractorPanel({
   onSaved,
   onDeleted,
   onPeopleChange,
+  onLogoChange,
 }: {
   contractor: Contractor | null
   data: ReturnType<typeof useContractorData>
@@ -49,6 +51,7 @@ export default function ContractorPanel({
   onSaved: (c: Contractor) => void
   onDeleted: (id: string) => void
   onPeopleChange: (update: (prev: CompanyPerson[]) => CompanyPerson[]) => void
+  onLogoChange?: (id: string, path: string | null) => void
 }) {
   const original = contractor ? toDraft(contractor) : emptyContractor()
   const [draft, setDraft] = useState<ContractorDraft>(original)
@@ -57,6 +60,40 @@ export default function ContractorPanel({
   const [browsing, setBrowsing] = useState<'coi' | 'w9' | null>(null)
   const [matching, setMatching] = useState(false)
   const dirty = JSON.stringify(draft) !== JSON.stringify(original)
+  const [logoPath, setLogoPath] = useState(contractor?.logo_path ?? null)
+  const [logoBusy, setLogoBusy] = useState(false)
+  const [logoError, setLogoError] = useState<string | null>(null)
+  const logoInput = useRef<HTMLInputElement>(null)
+  const logoUrl = useLogoUrls([logoPath])
+
+  async function pickLogo(file: File | undefined) {
+    if (!file || !contractor) return
+    setLogoBusy(true)
+    setLogoError(null)
+    try {
+      const path = await uploadLogo(contractor.id, file, logoPath)
+      setLogoPath(path)
+      onLogoChange?.(contractor.id, path)
+    } catch (e) {
+      setLogoError(e instanceof Error ? e.message : String(e))
+    }
+    setLogoBusy(false)
+    if (logoInput.current) logoInput.current.value = ''
+  }
+
+  async function dropLogo() {
+    if (!contractor || !logoPath || !window.confirm('Remove this logo?')) return
+    setLogoBusy(true)
+    setLogoError(null)
+    try {
+      await removeLogo(contractor.id, logoPath)
+      setLogoPath(null)
+      onLogoChange?.(contractor.id, null)
+    } catch (e) {
+      setLogoError(e instanceof Error ? e.message : String(e))
+    }
+    setLogoBusy(false)
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !browsing && onClose()
@@ -143,6 +180,15 @@ export default function ContractorPanel({
       <aside className="person-panel" role="dialog" aria-label={contractor ? contractor.name : 'New contractor'}>
         <form onSubmit={save} className="person-panel-form">
           <div className="person-panel-head">
+            <button
+              type="button"
+              className="avatar-button"
+              onClick={() => contractor && logoInput.current?.click()}
+              disabled={!contractor || logoBusy}
+              title={contractor ? (logoPath ? 'Change logo' : 'Upload a logo') : 'Add the company first'}
+            >
+              <Logo name={draft.name || '?'} url={logoUrl(logoPath)} size={72} />
+            </button>
             <div className="person-panel-title">
               <div className="person-panel-eyebrow">Contractor · {ratingName(draft.rating)}</div>
               <h2>{draft.name.trim() || (contractor ? contractor.name : 'New contractor')}</h2>
@@ -162,6 +208,35 @@ export default function ContractorPanel({
                 ))}
               </span>
             )}
+
+            <section>
+              <h3 className="person-section">Logo</h3>
+              {contractor ? (
+                <div className="stack">
+                  <div className="form-actions">
+                    <button type="button" onClick={() => logoInput.current?.click()} disabled={logoBusy}>
+                      {logoBusy ? 'Saving…' : logoPath ? 'Change logo…' : 'Upload logo…'}
+                    </button>
+                    {logoPath && (
+                      <button type="button" className="link-button small" onClick={dropLogo} disabled={logoBusy}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <span className="muted small">PNG, JPEG or WebP. Saved straight away, shrunk to 400px; transparent PNGs stay transparent.</span>
+                  {logoError && <span className="error small">{logoError}</span>}
+                </div>
+              ) : (
+                <p className="muted small">Add the company first, then upload its logo.</p>
+              )}
+              <input
+                ref={logoInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={(e) => pickLogo(e.target.files?.[0])}
+              />
+            </section>
 
             <div className="co-tiles">
               <div className="co-tile">
@@ -441,6 +516,6 @@ function DocRow({
 
 function toDraft(c: Contractor): ContractorDraft {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { id, created_at, updated_at, ...rest } = c
+  const { id, created_at, updated_at, logo_path, ...rest } = c
   return rest
 }

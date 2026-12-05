@@ -34,14 +34,17 @@ export type Contractor = {
   contracted_fy: number | null
   rating: Rating
   notes: string | null
+  /** Logo: object path in the contractor-logos bucket (uploaded separately from Save). */
+  logo_path: string | null
   created_at: string
   updated_at: string
 }
 
-export type ContractorDraft = Omit<Contractor, 'id' | 'created_at' | 'updated_at'>
+/** The columns the panel's Save writes (everything but id, timestamps and the logo, which saves on upload). */
+export type ContractorDraft = Omit<Contractor, 'id' | 'created_at' | 'updated_at' | 'logo_path'>
 
 export const CONTRACTOR_COLUMNS =
-  'id, name, short_name, city, state, phone, email, partner_since, insurance_expires, coi_drive_file_id, coi_file_name, w9_drive_file_id, w9_file_name, invoice_days, on_time_pct, change_order_pct, contracted_fy, rating, notes, created_at, updated_at'
+  'id, name, short_name, city, state, phone, email, partner_since, insurance_expires, coi_drive_file_id, coi_file_name, w9_drive_file_id, w9_file_name, invoice_days, on_time_pct, change_order_pct, contracted_fy, rating, notes, logo_path, created_at, updated_at'
 
 export const emptyContractor = (): ContractorDraft => ({
   name: '',
