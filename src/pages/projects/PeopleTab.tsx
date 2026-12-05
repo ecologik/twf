@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase'
 import { LINK_COLUMNS, ROLES, defaultRole, roleName, roleOrder, typeForRole, type ProjectPerson, type Role } from '../people/links'
 import { PERSON_COLUMNS, needsW9, recordTypeName, type Person } from '../people/types'
 import { Avatar, usePhotoUrls } from '../people/photos'
+import { CONTRACTOR_COLUMNS, normalize, type Contractor } from '../contractors/types'
+import ProjectContractors from './ProjectContractors'
 
 /** A project's People tab: who is on it, in what role, and why. */
 export default function PeopleTab({ projectId, onCount }: { projectId: string; onCount?: (n: number) => void }) {
@@ -11,6 +13,7 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
   const [people, setPeople] = useState<Person[]>([])
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [companies, setCompanies] = useState<Contractor[]>([])
 
   useEffect(() => {
     supabase
@@ -26,6 +29,11 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
       .select(PERSON_COLUMNS)
       .order('name')
       .then(({ data }) => setPeople((data ?? []) as Person[]))
+    supabase
+      .from('contractors')
+      .select(CONTRACTOR_COLUMNS)
+      .order('name')
+      .then(({ data }) => setCompanies(((data ?? []) as Contractor[]).map(normalize)))
   }, [projectId])
 
   useEffect(() => {
@@ -67,6 +75,7 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
   }
 
   return (
+    <>
     <section className="card people-tab">
       <div className="people-tab-head">
         <div>
@@ -148,6 +157,18 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
         </ul>
       )}
     </section>
+
+    {links && (
+      <ProjectContractors
+        projectId={projectId}
+        links={links}
+        people={people}
+        companies={companies}
+        onAdded={(l) => setLinks((ls) => [...(ls ?? []), l])}
+        onRemoved={(ids) => setLinks((ls) => (ls ?? []).filter((x) => !ids.includes(x.id)))}
+      />
+    )}
+    </>
   )
 }
 
