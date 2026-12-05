@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import DriveDialog from '../projects/DriveDialog'
+import type { ProjectPerson } from './links'
+import PersonProjects from './PersonProjects'
 import { PERSON_COLUMNS, RECORD_TYPES, emptyPerson, needsW9, recordTypeName, type Person, type PersonDraft, type RecordType } from './types'
 
 /** Remembers the Drive folder W-9s were last picked from, so the next pick starts there. */
@@ -19,9 +21,11 @@ export default function PersonPanel({
   onClose,
   onSaved,
   onDeleted,
+  onLinksChange,
 }: {
   person: Person | null
   newType?: RecordType
+  onLinksChange?: (personId: string, links: ProjectPerson[]) => void
   onClose: () => void
   onSaved: (p: Person) => void
   onDeleted: (id: string) => void
@@ -191,6 +195,14 @@ export default function PersonPanel({
                 The W-9 stays in Google Drive. Only the link is saved here, and it opens for people who can see that Drive folder.
               </p>
             </section>
+
+            {person && (
+              <PersonProjects
+                personId={person.id}
+                recordType={person.record_type}
+                onChange={(links) => onLinksChange?.(person.id, links)}
+              />
+            )}
           </div>
 
           <div className="person-panel-foot">

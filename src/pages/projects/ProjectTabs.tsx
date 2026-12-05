@@ -45,7 +45,7 @@ export default function ProjectTabs({
 
 export function TabPlaceholder({ tab }: { tab: TabKey }) {
   const t = PROJECT_TABS.find((x) => x.key === tab)!
-  // Map has its own component (MapTab); the rest show this until they're built.
+  // Map, Load model and People have their own components; the rest show this until they're built.
   return (
     <section className="card tab-placeholder">
       <h2 className="card-title">{t.label}</h2>
