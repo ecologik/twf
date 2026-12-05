@@ -666,3 +666,20 @@ button.pp-add-item.new { border-style: dashed; }
 }
 table.people-table td.nowrap { white-space: nowrap; }
 table.people-table td, table.people-table th { padding-left: 0.6rem; padding-right: 0.6rem; }
+
+/* People photos */
+.avatar { display: inline-block; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--border); }
+.avatar-initials {
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 600; letter-spacing: 0.02em;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); font-family: var(--font-heading);
+}
+button.avatar-button { padding: 0; border: 0; background: none; border-radius: 50%; flex-shrink: 0; }
+button.avatar-button:disabled { opacity: 1; }
+button.avatar-button:not(:disabled):hover .avatar { box-shadow: 0 0 0 3px var(--accent); }
+.person-panel-head { justify-content: flex-start; }
+.person-panel-title { flex: 1; min-width: 0; }
+.photo-row { display: flex; align-items: center; gap: 1rem; }
+.photo-row .stack { gap: 0.35rem; }
+.person-cell { display: flex; align-items: center; gap: 0.6rem; }
+.pp-person { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.person-cell strong { white-space: nowrap; }
