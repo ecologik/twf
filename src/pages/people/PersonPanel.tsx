@@ -1,11 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import DriveDialog from '../projects/DriveDialog'
 import type { ProjectPerson } from './links'
 import PersonProjects from './PersonProjects'
 import { Avatar, removePersonPhoto, uploadPersonPhoto, usePhotoUrls } from './photos'
-import { PERSON_COLUMNS, RECORD_TYPES, emptyPerson, needsW9, recordTypeName, type Person, type PersonDraft, type RecordType } from './types'
+import {
+  PERSON_COLUMNS,
+  RECORD_TYPES,
+  emptyPerson,
+  needsW9,
+  recordTypeName,
+  unmatchedContractor,
+  type Company,
+  type Person,
+  type PersonDraft,
+  type RecordType,
+} from './types'
 
 /** Remembers the Drive folder W-9s were last picked from, so the next pick starts there. */
 const W9_FOLDER_KEY = 'twf.w9-folder'
@@ -19,6 +31,7 @@ const blank = (v: string) => (v.trim() === '' ? null : v.trim())
 export default function PersonPanel({
   person,
   newType,
+  companies = [],
   onClose,
   onSaved,
   onDeleted,
@@ -27,6 +40,8 @@ export default function PersonPanel({
 }: {
   person: Person | null
   newType?: RecordType
+  /** Contracting companies, for matching a contractor person to one. */
+  companies?: Company[]
   onLinksChange?: (personId: string, links: ProjectPerson[]) => void
   onPhotoChange?: (personId: string, path: string | null) => void
   onClose: () => void
@@ -95,11 +110,15 @@ export default function PersonPanel({
     }
     setSaving(true)
     setError(null)
+    const isContractor = draft.record_type === 'contractor'
+    const company = isContractor ? companies.find((c) => c.id === draft.contractor_id) : undefined
     const row = {
       ...draft,
+      // Only contractors belong to a company; their organization follows the company's name.
+      contractor_id: isContractor ? draft.contractor_id : null,
       name: draft.name.trim(),
       title: blank(draft.title ?? ''),
-      organization: blank(draft.organization ?? ''),
+      organization: company ? company.name : blank(draft.organization ?? ''),
       email: blank(draft.email ?? ''),
       phone: blank(draft.phone ?? ''),
       street: blank(draft.street ?? ''),
@@ -125,6 +144,7 @@ export default function PersonPanel({
     else onDeleted(person.id)
   }
 
+  const company = companies.find((c) => c.id === draft.contractor_id)
   const eyebrow = [recordTypeName(draft.record_type), draft.title].filter(Boolean).join(' · ')
 
   return (
@@ -145,12 +165,31 @@ export default function PersonPanel({
             <div className="person-panel-title">
               <div className="person-panel-eyebrow">{eyebrow}</div>
               <h2>{draft.name.trim() || (person ? person.name : 'New person')}</h2>
-              {draft.organization && <div className="muted small">{draft.organization}</div>}
+              {draft.record_type === 'contractor' && company ? (
+                <div className="small">
+                  <Link to={`/contractors?contractor=${company.id}`}>{company.name}</Link>
+                </div>
+              ) : draft.record_type === 'contractor' ? (
+                <div className="muted small">No company matched</div>
+              ) : (
+                draft.organization && <div className="muted small">{draft.organization}</div>
+              )}
             </div>
             <button type="button" className="icon-button" onClick={onClose} aria-label="Close">×</button>
           </div>
 
           <div className="person-panel-body">
+            {unmatchedContractor(draft) && (
+              <div className="unmatched-note">
+                <strong className="warn-text">⚠ Not matched to a company</strong>
+                <p className="muted small">
+                  A contractor has to belong to a contracting company: that is what carries the insurance certificate,
+                  the W-9 and the contract. Pick it under Contractor company below
+                  {companies.length === 0 && <>, after adding it on <Link to="/contractors">Contractors</Link></>}.
+                </p>
+              </div>
+            )}
+
             <section>
               <h3 className="person-section">Photo</h3>
               {person ? (
@@ -201,10 +240,25 @@ export default function PersonPanel({
                     ))}
                   </select>
                 </label>
-                <label>
-                  Organization
-                  <input {...text('organization')} placeholder="Company, farm or agency" />
-                </label>
+                {draft.record_type === 'contractor' ? (
+                  <label>
+                    Contractor company
+                    <select
+                      value={draft.contractor_id ?? ''}
+                      onChange={(e) => set('contractor_id', e.target.value || null)}
+                    >
+                      <option value="">— not matched —</option>
+                      {companies.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <label>
+                    Organization
+                    <input {...text('organization')} placeholder="Company, farm or agency" />
+                  </label>
+                )}
                 <label>
                   Email
                   <input type="email" {...text('email')} />

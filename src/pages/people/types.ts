@@ -25,6 +25,8 @@ export type Person = {
   zip: string | null
   w9_drive_file_id: string | null
   w9_file_name: string | null
+  /** Contractors only: the contracting company they work for (public.contractors). */
+  contractor_id: string | null
   /** Photo: object path in the people-photos bucket (uploaded separately from Save). */
   photo_path: string | null
   created_at: string
@@ -35,7 +37,7 @@ export type Person = {
 export type PersonDraft = Omit<Person, 'id' | 'created_at' | 'updated_at' | 'photo_path'>
 
 export const PERSON_COLUMNS =
-  'id, record_type, name, title, organization, email, phone, street, city, state, zip, w9_drive_file_id, w9_file_name, photo_path, created_at, updated_at'
+  'id, record_type, name, title, organization, email, phone, street, city, state, zip, w9_drive_file_id, w9_file_name, contractor_id, photo_path, created_at, updated_at'
 
 export const emptyPerson = (record_type: RecordType = 'landowner'): PersonDraft => ({
   record_type,
@@ -50,7 +52,15 @@ export const emptyPerson = (record_type: RecordType = 'landowner'): PersonDraft 
   zip: null,
   w9_drive_file_id: null,
   w9_file_name: null,
+  contractor_id: null,
 })
+
+/** A contractor person who isn't matched to a contracting company yet. */
+export const unmatchedContractor = (p: { record_type: string; contractor_id: string | null }) =>
+  p.record_type === 'contractor' && !p.contractor_id
+
+/** A contracting company, as the People pages need it. */
+export type Company = { id: string; name: string }
 
 /** Staff are paid through payroll, so a W-9 doesn't apply to them. */
 export const needsW9 = (p: { record_type: string }) => p.record_type !== 'staff'
