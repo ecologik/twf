@@ -277,7 +277,14 @@ export default function MapTab({
         try {
           const f = await saveMapToDrive(driveFolderId, `${slug}-map ${stamp}.png`, blob)
           setMessage({ text: `Also saved to Drive: Maps/${f.name}`, link: f.url })
-          setSavedTick((t) => t + 1)
+          // Drive takes a moment to make a thumbnail, so show the image we just made.
+          const thumb = URL.createObjectURL(blob)
+          setSaved((prev) =>
+            prev?.folder
+              ? { ...prev, files: [{ ...f, modified: new Date().toISOString(), thumb }, ...prev.files].slice(0, 6) }
+              : prev,
+          )
+          if (!saved?.folder) setSavedTick((t) => t + 1)
         } catch (e) {
           setMessage({ text: `Downloaded, but not saved to Drive: ${e instanceof Error ? e.message : e}`, error: true })
         }
@@ -391,14 +398,17 @@ export default function MapTab({
               <strong>Saved maps in Drive</strong>
               <a href={saved.folder.url} target="_blank" rel="noreferrer">Maps folder ↗</a>
             </div>
-            <ul>
-              {saved.files.map((f) => (
-                <li key={f.id}>
-                  <a href={f.url} target="_blank" rel="noreferrer">{f.name}</a>
-                  <span className="muted"> · {new Date(f.modified).toLocaleDateString()}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="saved-maps-grid">
+              {saved.files.map((f) => {
+                const when = new Date(f.modified).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+                return (
+                  <a key={f.id} href={f.url} target="_blank" rel="noreferrer" title={`${f.name} (opens in Drive)`}>
+                    {f.thumb ? <img src={f.thumb} alt={f.name} /> : <span className="saved-maps-nothumb">{f.name}</span>}
+                    <span className="muted">{when}</span>
+                  </a>
+                )
+              })}
+            </div>
           </div>
         )}
         <p className="muted small">

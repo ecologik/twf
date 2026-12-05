@@ -865,5 +865,12 @@ button.column-picker-button.active { border-color: var(--accent); color: var(--a
 
 .saved-maps { border-top: 1px solid var(--border); padding-top: 0.6rem; margin-top: 0.25rem; }
 .saved-maps-head { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; }
-.saved-maps ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-.saved-maps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-maps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
+.saved-maps-grid a { display: flex; flex-direction: column; gap: 0.15rem; text-decoration: none; color: inherit; }
+.saved-maps-grid img, .saved-maps-nothumb {
+  width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; border: 1px solid var(--border);
+  background: var(--bg); display: block;
+}
+.saved-maps-nothumb { display: grid; place-items: center; padding: 0.25rem; font-size: 0.7rem; overflow: hidden; word-break: break-all; }
+.saved-maps-grid a:hover img, .saved-maps-grid a:hover .saved-maps-nothumb { border-color: var(--accent); }
+.saved-maps-grid .muted { font-size: 0.72rem; }
