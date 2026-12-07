@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { LINK_COLUMNS, ROLES, defaultRole, roleName, roleOrder, typeForRole, type ProjectPerson, type Role } from '../people/links'
+import { PersonFlags } from '../people/flags'
 import { PERSON_COLUMNS, needsW9, recordTypeName, type Person } from '../people/types'
 import { Avatar, usePhotoUrls } from '../people/photos'
 import { CONTRACTOR_COLUMNS, normalize, type Contractor } from '../contractors/types'
@@ -185,6 +186,7 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
                   <span className="muted small">
                     {[p && recordTypeName(p.record_type), g ? p?.title : p?.organization ?? p?.title].filter(Boolean).join(' · ')}
                   </span>
+                  {p && <PersonFlags person={p} />}
                   {g && (
                     <span className="small pp-group">
                       {g.kind === 'contractor' ? 'Contractor at ' : 'Partner with '}
@@ -372,6 +374,7 @@ function AddPerson({
               <span>
                 <strong>{p.name}</strong>
                 <span className="muted small"> {recordTypeName(p.record_type)}{p.organization ? ` · ${p.organization}` : ''}</span>
+                <PersonFlags person={p} />
               </span>
               <span className="small muted">{already ? `Already ${roleName(r)}` : `+ as ${roleName(r)}`}</span>
             </button>

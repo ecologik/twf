@@ -4,7 +4,9 @@ import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import DriveDialog from '../projects/DriveDialog'
 import type { ProjectPerson } from './links'
+import PersonActivity from './PersonActivity'
 import PersonProjects from './PersonProjects'
+import { PersonFlags } from './flags'
 import { Avatar, removePersonPhoto, uploadPersonPhoto, usePhotoUrls } from './photos'
 import {
   PERSON_COLUMNS,
@@ -259,6 +261,7 @@ export default function PersonPanel({
               ) : (
                 draft.organization && <div className="muted small">{draft.organization}</div>
               )}
+              <PersonFlags person={draft} />
             </div>
             <button type="button" className="icon-button" onClick={onClose} aria-label="Close">×</button>
           </div>
@@ -371,8 +374,36 @@ export default function PersonPanel({
                   Phone
                   <input type="tel" {...text('phone')} />
                 </label>
+                <div className="person-checks span-all">
+                  <label className="check">
+                    <input type="checkbox" checked={draft.deceased} onChange={(e) => set('deceased', e.target.checked)} />
+                    Deceased
+                  </label>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={draft.no_communication}
+                      onChange={(e) => set('no_communication', e.target.checked)}
+                    />
+                    No communication
+                  </label>
+                </div>
+                {(draft.deceased || draft.no_communication) && (
+                  <p className="muted small field-help span-all">
+                    Note emails skip them, even when they're tagged.
+                  </p>
+                )}
               </div>
             </section>
+
+            {person ? (
+              <PersonActivity personId={person.id} />
+            ) : (
+              <section>
+                <h3 className="person-section">Activity log</h3>
+                <p className="muted small">Add the person first, then log calls, emails, visits and events.</p>
+              </section>
+            )}
 
             <section>
               <h3 className="person-section">Address</h3>

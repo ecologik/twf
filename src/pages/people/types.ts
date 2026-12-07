@@ -30,6 +30,10 @@ export type Person = {
   contractor_id: string | null
   /** Photo: object path in the people-photos bucket (uploaded separately from Save). */
   photo_path: string | null
+  /** Ticked when the person has died. No emails go to them. */
+  deceased: boolean
+  /** Ticked when the person asked not to be contacted. No emails go to them. */
+  no_communication: boolean
   created_at: string
   updated_at: string
 }
@@ -38,7 +42,7 @@ export type Person = {
 export type PersonDraft = Omit<Person, 'id' | 'created_at' | 'updated_at' | 'photo_path'>
 
 export const PERSON_COLUMNS =
-  'id, record_type, name, title, organization, email, phone, street, city, state, zip, w9_drive_file_id, w9_file_name, contractor_id, photo_path, created_at, updated_at'
+  'id, record_type, name, title, organization, email, phone, street, city, state, zip, w9_drive_file_id, w9_file_name, contractor_id, photo_path, deceased, no_communication, created_at, updated_at'
 
 export const emptyPerson = (record_type: RecordType = 'landowner'): PersonDraft => ({
   record_type,
@@ -54,7 +58,13 @@ export const emptyPerson = (record_type: RecordType = 'landowner'): PersonDraft 
   w9_drive_file_id: null,
   w9_file_name: null,
   contractor_id: null,
+  deceased: false,
+  no_communication: false,
 })
+
+/** People who get no emails: deceased, or asked not to be contacted. */
+export const doNotContact = (p: { deceased?: boolean | null; no_communication?: boolean | null }) =>
+  !!p.deceased || !!p.no_communication
 
 /** A contractor person who isn't matched to a contracting company yet. */
 export const unmatchedContractor = (p: { record_type: string; contractor_id: string | null }) =>
