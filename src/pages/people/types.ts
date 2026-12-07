@@ -4,6 +4,7 @@ export const RECORD_TYPES = [
   { id: 'farmer', name: 'Farmer' },
   { id: 'landowner', name: 'Landowner' },
   { id: 'contractor', name: 'Contractor' },
+  { id: 'partner', name: 'Partner' },
 ] as const
 
 export type RecordType = (typeof RECORD_TYPES)[number]['id']
@@ -63,7 +64,7 @@ export const unmatchedContractor = (p: { record_type: string; contractor_id: str
 export type Company = { id: string; name: string }
 
 /** Staff are paid through payroll, so a W-9 doesn't apply to them. */
-export const needsW9 = (p: { record_type: string }) => p.record_type !== 'staff'
+export const needsW9 = (p: { record_type: string }) => p.record_type !== 'staff' && p.record_type !== 'partner'
 
 /** "City, ST 12345" from the parts that are filled in. */
 export function cityLine(p: { city: string | null; state: string | null; zip: string | null }) {

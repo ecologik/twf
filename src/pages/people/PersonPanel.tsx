@@ -57,6 +57,32 @@ export default function PersonPanel({
   const [photoError, setPhotoError] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const photoUrl = usePhotoUrls([photoPath])
+  // Partners belong to a program (a program_people row with role 'partner'),
+  // picked where everyone else types their organization.
+  const [programs, setPrograms] = useState<Company[]>([])
+  const [savedProgram, setSavedProgram] = useState<string | null>(null)
+  const [partnerProgram, setPartnerProgram] = useState<string | null>(null)
+
+  useEffect(() => {
+    supabase
+      .from('programs')
+      .select('id, name')
+      .order('name')
+      .then(({ data }) => setPrograms((data ?? []) as Company[]))
+    if (!person) return
+    supabase
+      .from('program_people')
+      .select('program_id')
+      .eq('person_id', person.id)
+      .eq('role', 'partner')
+      .order('created_at')
+      .limit(1)
+      .then(({ data }) => {
+        const id = (data?.[0]?.program_id as string | undefined) ?? null
+        setSavedProgram(id)
+        setPartnerProgram(id)
+      })
+  }, [person])
 
   async function pickPhoto(file: File | undefined) {
     if (!file || !person) return
@@ -88,7 +114,9 @@ export default function PersonPanel({
   }
 
   const original = person ? toDraft(person) : emptyPerson(newType)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(original)
+  const isPartner = draft.record_type === 'partner'
+  const dirty =
+    JSON.stringify(draft) !== JSON.stringify(original) || (isPartner ? partnerProgram : null) !== savedProgram
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !browsing && onClose()
@@ -112,13 +140,15 @@ export default function PersonPanel({
     setError(null)
     const isContractor = draft.record_type === 'contractor'
     const company = isContractor ? companies.find((c) => c.id === draft.contractor_id) : undefined
+    const program = isPartner ? programs.find((g) => g.id === partnerProgram) : undefined
     const row = {
       ...draft,
       // Only contractors belong to a company; their organization follows the company's name.
       contractor_id: isContractor ? draft.contractor_id : null,
       name: draft.name.trim(),
       title: blank(draft.title ?? ''),
-      organization: company ? company.name : blank(draft.organization ?? ''),
+      // A partner's organization follows their program's name.
+      organization: company ? company.name : program ? program.name : blank(draft.organization ?? ''),
       email: blank(draft.email ?? ''),
       phone: blank(draft.phone ?? ''),
       street: blank(draft.street ?? ''),
@@ -130,9 +160,57 @@ export default function PersonPanel({
       ? supabase.from('people').update(row).eq('id', person.id)
       : supabase.from('people').insert(row)
     const { data, error } = await q.select(PERSON_COLUMNS).single()
+    if (error) {
+      setSaving(false)
+      return setError(error.message)
+    }
+    const next = isPartner ? partnerProgram : null
+    if (next !== savedProgram) {
+      const problem = await movePartner((data as Person).id, savedProgram, next)
+      if (problem) {
+        setSaving(false)
+        return setError(`Saved, but the program didn't change: ${problem}`)
+      }
+    }
     setSaving(false)
-    if (error) setError(error.message)
-    else onSaved(data as Person)
+    onSaved(data as Person)
+  }
+
+  /**
+   * Moves a partner from one program to another (either can be null): takes
+   * them off the old program and puts them on the new one, and on its projects
+   * that aren't closed out. Projects they're already on stay as they are.
+   */
+  async function movePartner(personId: string, from: string | null, to: string | null): Promise<string | null> {
+    if (from) {
+      const { error } = await supabase
+        .from('program_people')
+        .delete()
+        .eq('person_id', personId)
+        .eq('program_id', from)
+        .eq('role', 'partner')
+      if (error) return error.message
+    }
+    if (to) {
+      const { error } = await supabase
+        .from('program_people')
+        .upsert({ program_id: to, person_id: personId, role: 'partner' }, { onConflict: 'program_id,person_id,role', ignoreDuplicates: true })
+      if (error) return error.message
+      const { data: projects } = await supabase
+        .from('projects')
+        .select('id')
+        .eq('program_id', to)
+        .neq('stage', 'closed')
+      if (projects?.length) {
+        const { error } = await supabase.from('project_people').upsert(
+          projects.map((x) => ({ project_id: x.id, person_id: personId, role: 'partner', program_id: to })),
+          { onConflict: 'project_id,person_id,role', ignoreDuplicates: true },
+        )
+        if (error) return error.message
+      }
+    }
+    setSavedProgram(to)
+    return null
   }
 
   async function remove() {
@@ -145,6 +223,7 @@ export default function PersonPanel({
   }
 
   const company = companies.find((c) => c.id === draft.contractor_id)
+  const program = programs.find((g) => g.id === partnerProgram)
   const eyebrow = [recordTypeName(draft.record_type), draft.title].filter(Boolean).join(' · ')
 
   return (
@@ -171,6 +250,12 @@ export default function PersonPanel({
                 </div>
               ) : draft.record_type === 'contractor' ? (
                 <div className="muted small">No company matched</div>
+              ) : isPartner && program ? (
+                <div className="small">
+                  <Link to={`/programs?program=${program.id}`}>{program.name}</Link>
+                </div>
+              ) : isPartner ? (
+                <div className="muted small">No program picked</div>
               ) : (
                 draft.organization && <div className="muted small">{draft.organization}</div>
               )}
@@ -253,11 +338,30 @@ export default function PersonPanel({
                       ))}
                     </select>
                   </label>
+                ) : isPartner ? (
+                  <label>
+                    Program
+                    <select value={partnerProgram ?? ''} onChange={(e) => setPartnerProgram(e.target.value || null)}>
+                      <option value="">— no program —</option>
+                      {programs.map((g) => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
+                      ))}
+                    </select>
+                  </label>
                 ) : (
                   <label>
                     Organization
                     <input {...text('organization')} placeholder="Company, farm or agency" />
                   </label>
+                )}
+                {isPartner && (
+                  <p className="muted small field-help span-all">
+                    {programs.length === 0 ? (
+                      <>Add the program on <Link to="/programs">Programs</Link> first. </>
+                    ) : (
+                      'Saving puts them on this program, and as Partner on its projects that aren\'t closed out.'
+                    )}
+                  </p>
                 )}
                 <label>
                   Email
@@ -303,7 +407,7 @@ export default function PersonPanel({
                     </a>
                   ) : (
                     <span className="small muted">
-                      {needsW9(draft) ? 'Not on file' : 'Not usually needed for staff'}
+                      {needsW9(draft) ? 'Not on file' : `Not usually needed for ${isPartner ? 'partners' : 'staff'}`}
                     </span>
                   )}
                 </div>

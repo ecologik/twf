@@ -616,6 +616,7 @@ button.danger-link { border: 0; background: none; color: var(--danger); padding-
 .role-farmer { --role: #c98a12; }
 .role-landowner { --role: #5b8c3a; }
 .role-contractor { --role: #8a5bb0; }
+.role-partner { --role: #1f8a8a; }
 .role-contact { --role: #6b7480; }
 .role-chips { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
 .role-chip {
