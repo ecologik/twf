@@ -6,6 +6,7 @@ export const ROLES = [
   { id: 'farmer', name: 'Farmer' },
   { id: 'landowner', name: 'Landowner' },
   { id: 'contractor', name: 'Contractor' },
+  { id: 'partner', name: 'Partner' },
   { id: 'contact', name: 'Contact' },
 ] as const
 
