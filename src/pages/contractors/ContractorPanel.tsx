@@ -4,7 +4,7 @@ import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import { stageName } from '../projects/stages'
 import DriveDialog from '../projects/DriveDialog'
-import type { CompanyPerson, useContractorData } from './data'
+import { pickContact, type CompanyPerson, type useContractorData } from './data'
 import InsuranceCell from './InsuranceCell'
 import { Logo, removeLogo, uploadLogo, useLogoUrls } from './logos'
 import {
@@ -154,7 +154,9 @@ export default function ContractorPanel({
   async function match(personId: string, companyId: string | null) {
     setMatching(true)
     setError(null)
-    const { error } = await supabase.from('people').update({ contractor_id: companyId }).eq('id', personId)
+    // Matching also sets their organization to the company's name, as the person panel does.
+    const change = companyId && contractor ? { contractor_id: companyId, organization: contractor.name } : { contractor_id: companyId }
+    const { error } = await supabase.from('people').update(change).eq('id', personId)
     setMatching(false)
     if (error) setError(error.message)
     else onPeopleChange((prev) => prev.map((p) => (p.id === personId ? { ...p, contractor_id: companyId } : p)))
@@ -164,7 +166,6 @@ export default function ContractorPanel({
   const view: Contractor = { ...(contractor ?? ({} as Contractor)), ...draft }
   const hint = suggestRating(view)
   const ins = insuranceState(view)
-  const people = contractor ? data.peopleOf(contractor.id) : []
   const book = contractor ? data.bookOf(contractor.id) : []
   const practices = contractor ? data.practicesOf(contractor.id) : []
   const place = [[draft.city, draft.state].filter(Boolean).join(', '), draft.partner_since && `working with TWF since ${draft.partner_since}`]
@@ -379,38 +380,15 @@ export default function ContractorPanel({
             </section>
 
             {contractor && (
-              <section>
-                <h3 className="person-section">People here</h3>
-                <div className="co-people">
-                  {people.map((p) => (
-                    <span key={p.id} className="person-chip">
-                      <Link to={`/people?person=${p.id}`}>{p.name}</Link>
-                      <button
-                        type="button"
-                        className="chip-x"
-                        aria-label={`Unmatch ${p.name}`}
-                        title="Unmatch from this company"
-                        disabled={matching}
-                        onClick={() => match(p.id, null)}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                  {people.length === 0 && <span className="muted small">Nobody matched yet.</span>}
-                </div>
-                {data.unmatched.length > 0 && (
-                  <label className="co-match">
-                    <span className="muted small">Match an unmatched contractor</span>
-                    <select value="" disabled={matching} onChange={(e) => e.target.value && match(e.target.value, contractor.id)}>
-                      <option value="">Choose a person…</option>
-                      {data.unmatched.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name}{p.title ? ` (${p.title})` : ''}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </section>
+              <CompanyPeople
+                company={contractor}
+                companyName={draft.name.trim() || contractor.name}
+                data={data}
+                busy={matching}
+                onMatch={match}
+                onCreated={(p) => onPeopleChange((prev) => [...prev, p].sort((a, b) => a.name.localeCompare(b.name)))}
+                onError={setError}
+              />
             )}
 
             {contractor && (
@@ -518,4 +496,185 @@ function toDraft(c: Contractor): ContractorDraft {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { id, created_at, updated_at, logo_path, ...rest } = c
   return rest
+}
+
+/**
+ * The people at a company (contractor people matched to it). "+ Add person"
+ * searches the contractor people: unmatched ones join straight away, ones at
+ * another company move here after a confirm, and a name nobody has becomes a
+ * new contractor person at this company. Saves straight away, not with Save.
+ */
+function CompanyPeople({
+  company,
+  companyName,
+  data,
+  busy,
+  onMatch,
+  onCreated,
+  onError,
+}: {
+  company: Contractor
+  companyName: string
+  data: ReturnType<typeof useContractorData>
+  busy: boolean
+  onMatch: (personId: string, companyId: string | null) => Promise<void>
+  onCreated: (p: CompanyPerson) => void
+  onError: (e: string | null) => void
+}) {
+  const [adding, setAdding] = useState(false)
+  const [q, setQ] = useState('')
+  const [title, setTitle] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [added, setAdded] = useState<string | null>(null)
+
+  const people = data.peopleOf(company.id)
+  const main = pickContact(people)
+  const companyById = new Map((data.contractors ?? []).map((c) => [c.id, c]))
+  const term = q.trim().toLowerCase()
+  const others = data.people
+    .filter((p) => p.contractor_id !== company.id)
+    .filter((p) => !term || [p.name, p.title, p.contractor_id && companyById.get(p.contractor_id)?.name].some((v) => v && v.toLowerCase().includes(term)))
+    // Unmatched people first, then people at other companies.
+    .sort((a, b) => Number(!!a.contractor_id) - Number(!!b.contractor_id) || a.name.localeCompare(b.name))
+    .slice(0, 40)
+  const exact = data.people.some((p) => p.name.trim().toLowerCase() === term)
+
+  async function join(p: CompanyPerson) {
+    const from = p.contractor_id ? companyById.get(p.contractor_id)?.name : null
+    if (from && !window.confirm(`${p.name} is at ${from}. Move them to ${companyName}?`)) return
+    setAdded(null)
+    await onMatch(p.id, company.id)
+    setAdded(`Added ${p.name}.`)
+    setQ('')
+  }
+
+  async function createNew() {
+    const name = q.trim()
+    if (!name) return
+    setCreating(true)
+    onError(null)
+    setAdded(null)
+    const { data: row, error } = await supabase
+      .from('people')
+      .insert({
+        name,
+        title: title.trim() || null,
+        record_type: 'contractor',
+        contractor_id: company.id,
+        organization: companyName,
+      })
+      .select('id, name, title, contractor_id, photo_path')
+      .single()
+    setCreating(false)
+    if (error) return onError(error.message)
+    onCreated(row as CompanyPerson)
+    setAdded(`Added ${name} as a new person. Fill in their email and phone on People.`)
+    setQ('')
+    setTitle('')
+  }
+
+  async function unmatch(p: CompanyPerson) {
+    if (!window.confirm(`Take ${p.name} off ${companyName}? They stay under People, unmatched, and stay on their projects.`)) return
+    setAdded(null)
+    await onMatch(p.id, null)
+  }
+
+  return (
+    <section>
+      <div className="person-section-head">
+        <h3 className="person-section">People here ({people.length})</h3>
+        {!adding && (
+          <button type="button" className="link-button small" onClick={() => setAdding(true)}>
+            + Add person
+          </button>
+        )}
+      </div>
+      {people.length > 1 && (
+        <p className="muted small field-help">
+          Adding this company to a project puts the main contact on it first (an Owner, else a Principal or President, from
+          their title); you can pick anyone else there.
+        </p>
+      )}
+
+      {adding && (
+        <div className="pp-add">
+          <div className="pp-add-row">
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search contractor people, or type a new name…"
+              aria-label="Search contractor people"
+              autoFocus
+            />
+            <button type="button" onClick={() => { setAdding(false); setAdded(null); setQ(''); setTitle('') }}>
+              Done
+            </button>
+          </div>
+          {added && <p className="ok-text small" role="status">✓ {added}</p>}
+          <div className="pp-add-list short">
+            {others.map((p) => {
+              const at = p.contractor_id ? companyById.get(p.contractor_id)?.name : null
+              return (
+                <button type="button" key={p.id} className="pp-add-item" onClick={() => join(p)} disabled={busy || creating}>
+                  <span>
+                    <strong>{p.name}</strong>
+                    <span className="muted small">
+                      {' '}
+                      {[p.title, at ? `at ${at}` : 'no company yet'].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  <span className="small muted">{at ? 'Move here' : '+ Add'}</span>
+                </button>
+              )
+            })}
+            {others.length === 0 && !term && <p className="muted small">Every contractor person is already here.</p>}
+            {others.length === 0 && term && <p className="muted small">No contractor person matches.</p>}
+          </div>
+          {term && !exact && (
+            <div className="pp-add-row">
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Title (optional, e.g. Owner, Foreman)"
+                aria-label="Title of the new person"
+              />
+              <button type="button" className="primary" onClick={createNew} disabled={busy || creating}>
+                {creating ? 'Adding…' : `+ New person “${q.trim()}”`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {people.length === 0 ? (
+        !adding && <p className="muted small">Nobody here yet.</p>
+      ) : (
+        <ul className="person-projects">
+          {people.map((p) => (
+            <li key={p.id}>
+              <span className="pp-who">
+                <Link to={`/people?person=${p.id}`}>{p.name}</Link>
+                {(p.title || (p.id === main?.id && people.length > 1)) && (
+                  <span className="muted small">
+                    {[p.title, p.id === main?.id && people.length > 1 ? 'Main contact' : null].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                className="icon-button small-x"
+                onClick={() => unmatch(p)}
+                disabled={busy}
+                aria-label={`Take ${p.name} off this company`}
+                title="Take off this company"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
 }

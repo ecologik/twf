@@ -1,26 +1,21 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { pickContact } from '../contractors/data'
 import InsuranceCell from '../contractors/InsuranceCell'
 import { Logo, useLogoUrls } from '../contractors/logos'
 import { fmtDate, insuranceState, ratingName, type Contractor } from '../contractors/types'
 import { LINK_COLUMNS, type ProjectPerson } from '../people/links'
 import type { Person } from '../people/types'
 
-/** Best guess at who to put on a project for a company: an owner, else a principal, else the first person. */
-function pickContact(list: Person[]) {
-  return (
-    list.find((p) => /owner/i.test(p.title ?? '')) ??
-    list.find((p) => /principal|president/i.test(p.title ?? '')) ??
-    list[0]
-  )
-}
 
 /**
  * "Contractors on this project", under the People card. A company is on a
  * project when one of its people is on it in the Contractor role, so adding a
  * contractor person shows their company here, and adding a company here puts
- * its owner (or a person you pick) on the project's People.
+ * the people you tick (its main contact ticked to start with) on the
+ * project's People. A company already here can be picked again to add more
+ * of its people.
  */
 export default function ProjectContractors({
   projectId,
@@ -39,7 +34,7 @@ export default function ProjectContractors({
 }) {
   const [adding, setAdding] = useState(false)
   const [companyId, setCompanyId] = useState('')
-  const [personId, setPersonId] = useState('')
+  const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -65,30 +60,35 @@ export default function ProjectContractors({
     .filter((p): p is Person => !!p && !p.contractor_id)
   const logoUrl = useLogoUrls(onProject.map((x) => x.company.logo_path))
 
-  const choosable = companies.filter((c) => !onProject.some((x) => x.company.id === c.id))
+  const isOn = (personId: string) => contractorLinks.some((l) => l.person_id === personId)
   const staff = companyId ? peopleOf(companyId) : []
+  const toAdd = picked.filter((id) => !isOn(id))
 
   function chooseCompany(id: string) {
     setCompanyId(id)
     setError(null)
-    setPersonId(id ? pickContact(peopleOf(id))?.id ?? '' : '')
+    // Start with the main contact ticked, unless the company is already here (then nobody new).
+    const list = id ? peopleOf(id) : []
+    const first = list.some((p) => isOn(p.id)) ? undefined : pickContact(list)
+    setPicked(first ? [first.id] : [])
   }
 
+  const toggle = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+
   async function add() {
-    if (!personId) return
+    if (!toAdd.length) return
     setBusy(true)
     setError(null)
     const { data, error } = await supabase
       .from('project_people')
-      .insert({ project_id: projectId, person_id: personId, role: 'contractor' })
+      .insert(toAdd.map((person_id) => ({ project_id: projectId, person_id, role: 'contractor' })))
       .select(LINK_COLUMNS)
-      .single()
     setBusy(false)
-    if (error) setError(error.code === '23505' ? 'They are already on this project as Contractor.' : error.message)
+    if (error) setError(error.code === '23505' ? 'Someone picked is already on this project as Contractor.' : error.message)
     else {
-      onAdded(data as ProjectPerson)
+      for (const row of (data ?? []) as ProjectPerson[]) onAdded(row)
       setCompanyId('')
-      setPersonId('')
+      setPicked([])
       setAdding(false)
     }
   }
@@ -108,7 +108,7 @@ export default function ProjectContractors({
         <div>
           <h2 className="card-title">Contractors on this project</h2>
           <p className="muted small">
-            Companies whose people are on this project as Contractor. Adding a company puts its owner on People too.
+            Companies whose people are on this project as Contractor. Adding a company puts the people you tick (its main contact to start with) on People too.
           </p>
         </div>
         {!adding && (
@@ -123,28 +123,37 @@ export default function ProjectContractors({
           <div className="pc-add-row">
             <select value={companyId} onChange={(e) => chooseCompany(e.target.value)} aria-label="Company" autoFocus>
               <option value="">Choose a company…</option>
-              {choosable.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}{onProject.some((x) => x.company.id === c.id) ? ' (on this project)' : ''}
+                </option>
               ))}
             </select>
-            {companyId && staff.length > 0 && (
-              <select value={personId} onChange={(e) => setPersonId(e.target.value)} aria-label="Person at the company">
-                {staff.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}{p.title ? ` (${p.title})` : ''}</option>
-                ))}
-              </select>
-            )}
-            <button type="button" className="primary" onClick={add} disabled={busy || !personId}>
-              Add
+            <button type="button" className="primary" onClick={add} disabled={busy || !toAdd.length}>
+              {toAdd.length > 1 ? `Add ${toAdd.length} people` : 'Add'}
             </button>
-            <button type="button" onClick={() => { setAdding(false); setCompanyId(''); setError(null) }}>
+            <button type="button" onClick={() => { setAdding(false); setCompanyId(''); setPicked([]); setError(null) }}>
               Cancel
             </button>
           </div>
+          {companyId && staff.length > 0 && (
+            <div className="pc-pick" role="group" aria-label="People at the company to put on this project">
+              {staff.map((p) => {
+                const on = isOn(p.id)
+                return (
+                  <label key={p.id} className="check small">
+                    <input type="checkbox" checked={on || picked.includes(p.id)} disabled={on} onChange={() => toggle(p.id)} />
+                    {p.name}
+                    {p.title && <span className="muted"> · {p.title}</span>}
+                    {on && <span className="muted"> · already on this project</span>}
+                  </label>
+                )
+              })}
+            </div>
+          )}
           {companyId && staff.length === 0 && (
             <p className="warn-text small">
-              Nobody at this company is on People yet. Add the owner on <Link to="/people">People</Link> as a
-              Contractor and pick this company, then add it here.
+              Nobody at this company yet. Add its people in the company panel on <Link to="/contractors">Contractors</Link>, then add it here.
             </p>
           )}
           {companies.length === 0 && (
