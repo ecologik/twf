@@ -879,3 +879,4 @@ button.column-picker-button.active { border-color: var(--accent); color: var(--a
 .saved-maps-grid a:hover img, .saved-maps-grid a:hover .saved-maps-nothumb { border-color: var(--accent); }
 .saved-maps-grid .muted { font-size: 0.72rem; }
 .pc-pick { display: flex; flex-direction: column; gap: 0.3rem; }
+.pp-group a { color: var(--accent); }

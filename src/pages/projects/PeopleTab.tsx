@@ -15,6 +15,9 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
   const [adding, setAdding] = useState(false)
   const [companies, setCompanies] = useState<Contractor[]>([])
   const [programNames, setProgramNames] = useState<Map<string, string>>(new Map())
+  const [projectProgram, setProjectProgram] = useState<string | null>(null)
+  /** Each partner person's programs (program_people rows with role 'partner'). */
+  const [partnerOf, setPartnerOf] = useState<Map<string, string[]>>(new Map())
 
   useEffect(() => {
     supabase
@@ -39,6 +42,21 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
       .from('programs')
       .select('id, name')
       .then(({ data }) => setProgramNames(new Map((data ?? []).map((p) => [p.id as string, p.name as string]))))
+    supabase
+      .from('projects')
+      .select('program_id')
+      .eq('id', projectId)
+      .maybeSingle()
+      .then(({ data }) => setProjectProgram((data?.program_id as string | null) ?? null))
+    supabase
+      .from('program_people')
+      .select('person_id, program_id')
+      .eq('role', 'partner')
+      .then(({ data }) => {
+        const m = new Map<string, string[]>()
+        for (const r of data ?? []) m.set(r.person_id, [...(m.get(r.person_id) ?? []), r.program_id])
+        setPartnerOf(m)
+      })
   }, [projectId])
 
   useEffect(() => {
@@ -57,8 +75,47 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
     [links, byId],
   )
 
+  /**
+   * The group a person is on this project for: a Contractor's company, or a
+   * Partner's program (the program that put them here, else this project's
+   * program if they partner on it, else the first program they partner on).
+   */
+  function groupOf(l: ProjectPerson): { kind: 'contractor' | 'partner'; id: string; name: string } | null {
+    const p = byId.get(l.person_id)
+    if (!p) return null
+    if (l.role === 'contractor' && p.contractor_id) {
+      const c = companies.find((x) => x.id === p.contractor_id)
+      return c ? { kind: 'contractor', id: c.id, name: c.name } : null
+    }
+    if (l.role === 'partner') {
+      const mine = partnerOf.get(p.id) ?? []
+      const id =
+        l.program_id ?? (projectProgram && mine.includes(projectProgram) ? projectProgram : null) ?? mine[0] ?? null
+      return id && programNames.has(id) ? { kind: 'partner', id, name: programNames.get(id)! } : null
+    }
+    return null
+  }
+
+  /** The only person on the project for their company or program: they have to stay so the group keeps someone. */
+  function lastOfGroup(l: ProjectPerson) {
+    const g = groupOf(l)
+    // Partners are only held to this when they partner on the project's own program.
+    if (!g || (g.kind === 'partner' && g.id !== projectProgram)) return null
+    const others = (links ?? []).filter((x) => x.id !== l.id && x.role === l.role && groupOf(x)?.id === g.id)
+    return others.length === 0 ? g : null
+  }
+
+  const keepMessage = (l: ProjectPerson, g: NonNullable<ReturnType<typeof groupOf>>) => {
+    const name = byId.get(l.person_id)?.name ?? 'This person'
+    return g.kind === 'contractor'
+      ? `${name} is the only person from ${g.name} on this project, so they stay. To drop the company, use × under Contractors on this project.`
+      : `${name} is the only partner from the ${g.name} program on this project, so they stay. Add another partner first, or change the program on the Overview tab.`
+  }
+
   async function update(link: ProjectPerson, change: Partial<Pick<ProjectPerson, 'role' | 'note'>>) {
     setError(null)
+    const last = change.role && change.role !== link.role ? lastOfGroup(link) : null
+    if (last) return setError(keepMessage(link, last))
     const before = links
     setLinks((l) => (l ?? []).map((x) => (x.id === link.id ? { ...x, ...change } : x)))
     const { error } = await supabase.from('project_people').update(change).eq('id', link.id)
@@ -71,6 +128,8 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
   }
 
   async function remove(link: ProjectPerson) {
+    const last = lastOfGroup(link)
+    if (last) return setError(keepMessage(link, last))
     const name = byId.get(link.person_id)?.name ?? 'this person'
     if (!window.confirm(`Take ${name} (${roleName(link.role)}) off this project?`)) return
     setError(null)
@@ -113,6 +172,8 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
         <ul className="project-people">
           {sorted.map((l) => {
             const p = byId.get(l.person_id)
+            const g = groupOf(l)
+            const last = lastOfGroup(l)
             return (
               <li key={l.id}>
                 <div className="pp-person">
@@ -122,8 +183,17 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
                     <strong>{p?.name ?? '…'}</strong>
                   </Link>
                   <span className="muted small">
-                    {[p && recordTypeName(p.record_type), p?.organization ?? p?.title].filter(Boolean).join(' · ')}
+                    {[p && recordTypeName(p.record_type), g ? p?.title : p?.organization ?? p?.title].filter(Boolean).join(' · ')}
                   </span>
+                  {g && (
+                    <span className="small pp-group">
+                      {g.kind === 'contractor' ? 'Contractor at ' : 'Partner with '}
+                      <Link to={g.kind === 'contractor' ? `/contractors?contractor=${g.id}` : `/programs?program=${g.id}`}>
+                        {g.name}
+                      </Link>
+                      {last && <span className="muted"> · only one here</span>}
+                    </span>
+                  )}
                   {p && (p.email || p.phone) && (
                     <span className="small">
                       {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}
@@ -131,7 +201,7 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
                       {p.phone && <span className="muted">{p.phone}</span>}
                     </span>
                   )}
-                  {l.program_id && programNames.has(l.program_id) && (
+                  {l.program_id && programNames.has(l.program_id) && g?.kind !== 'partner' && (
                     <span className="muted small">From the {programNames.get(l.program_id)} program</span>
                   )}
                   {p && needsW9(p) && !p.w9_drive_file_id && l.role !== 'contact' && (
@@ -155,7 +225,8 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
                   className="icon-button small-x"
                   onClick={() => remove(l)}
                   aria-label={`Take ${p?.name ?? 'this person'} off the project`}
-                  title="Take off this project"
+                  title={last ? `The only one from ${last.name} here; keep at least one` : 'Take off this project'}
+                  disabled={!!last}
                 >
                   ×
                 </button>
