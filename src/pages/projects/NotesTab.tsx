@@ -137,7 +137,7 @@ export default function NotesTab({ projectId, onCount }: { projectId: string; on
       )}
 
       <p className="muted small notes-foot">
-        Tagging emails the person (replies come back to you). {staffCount} staff and everyone on this project's People
+        Tick “Email the tagged people” to send them the note (replies come back to you). {staffCount} staff and everyone on this project's People
         tab can be tagged.
       </p>
     </section>
@@ -167,7 +167,7 @@ function tagSummary(tags: Tag[], body: string, byId: Map<string, Taggable>) {
   const name = (id: string) => byId.get(id)?.name ?? nameInBody.get(id) ?? 'someone'
   const groups: Record<string, string[]> = {}
   for (const t of tags) {
-    const s = !t.emailed_at ? 'Not emailed yet:' : t.email_status === 'sent' ? 'Emailed' : t.email_status === 'no email' ? 'No email address for' : t.email_status ? `Couldn't email (${t.email_status}):` : 'Emailing'
+    const s = !t.emailed_at ? 'Tagged (not emailed):' : t.email_status === 'sent' ? 'Emailed' : t.email_status === 'no email' ? 'No email address for' : t.email_status ? `Couldn't email (${t.email_status}):` : 'Emailing'
     ;(groups[s] ??= []).push(name(t.person_id))
   }
   return Object.entries(groups)
@@ -196,6 +196,7 @@ function Composer({
   const [query, setQuery] = useState<{ start: number; q: string } | null>(null)
   const [hi, setHi] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [sendEmail, setSendEmail] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -204,6 +205,10 @@ function Composer({
     const q = query.q.toLowerCase()
     return taggable.filter((t) => t.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) || t.name.toLowerCase().startsWith(q)).slice(0, 8)
   }, [query, taggable])
+
+  // People picked from the @ list whose "@Name" is still in the text.
+  const taggedNow = picked.filter((t) => new RegExp(`@${escapeRe(t.name)}(?![\\w\\]])`).test(text))
+  const hasTags = taggedNow.length > 0
 
   /** Looks for "@word" right before the caret. */
   function findQuery(value: string, caret: number) {
@@ -276,8 +281,10 @@ function Composer({
     setText('')
     setPicked([])
     setBusy(false)
+    const emailThem = sendEmail
+    setSendEmail(false)
 
-    if (tags.length) {
+    if (tags.length && emailThem) {
       const { error: fnError } = await supabase.functions.invoke('notify-tags', { body: { note_id: data.id } })
       if (fnError) setError(`The note posted, but the emails didn't go out: ${fnError.message}`)
       const { data: fresh } = await supabase
@@ -338,6 +345,13 @@ function Composer({
       </div>
       <div className="note-actions">
         <span className="muted small">{postingAs && `Posting as ${postingAs}`}</span>
+        <label
+          className={`note-email small${hasTags ? '' : ' muted'}`}
+          title={hasTags ? 'Sends each tagged person this note. Replies come to your email.' : 'Tag someone with @ first'}
+        >
+          <input type="checkbox" checked={sendEmail && hasTags} disabled={!hasTags} onChange={(e) => setSendEmail(e.target.checked)} />
+          Email the tagged {taggedNow.length === 1 ? 'person' : 'people'}
+        </label>
         <button type="button" className="primary" onClick={post} disabled={busy || !text.trim()}>
           {busy ? 'Posting…' : 'Post note'}
         </button>

@@ -9,8 +9,15 @@
 // farmers, contractors) can't sign in, so they get the note text only. Replies
 // go to the note's author.
 //
-// Uses the same secrets as notify-signup: SENDGRID_API_KEY, NOTIFY_FROM,
-// NOTIFY_FROM_NAME (optional), SITE_URL. SUPABASE_URL, SUPABASE_ANON_KEY and
+// Only runs when the author ticks "Email the tagged people" on the composer;
+// otherwise tags are saved with no email.
+//
+// Subject: "<Project name> Note". From: NOTES_FROM (default
+// no-reply@watershedfoundation.org, on TWF's SendGrid-authenticated domain).
+// Reply-To: the signed-in user who posted the note.
+//
+// Secrets: SENDGRID_API_KEY (shared with notify-signup), NOTES_FROM
+// (optional), NOTIFY_FROM_NAME (optional), SITE_URL. SUPABASE_URL, SUPABASE_ANON_KEY and
 // SUPABASE_SERVICE_ROLE_KEY are provided automatically.
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -40,6 +47,7 @@ Deno.serve(async (req) => {
   })
   const { data: isAdmin, error: roleError } = await userClient.rpc('is_admin')
   if (roleError || !isAdmin) return json({ error: 'Admins only' }, 403)
+  const { data: caller } = await userClient.auth.getUser()
 
   let noteId: string | undefined
   try {
@@ -71,14 +79,15 @@ Deno.serve(async (req) => {
   if (claimError) return json({ error: claimError.message }, 500)
   if (!claimed?.length) return json({ results: [] })
 
-  const from = Deno.env.get('NOTIFY_FROM')
+  const from = Deno.env.get('NOTES_FROM') || 'no-reply@watershedfoundation.org'
   const key = Deno.env.get('SENDGRID_API_KEY')
   const siteUrl = (Deno.env.get('SITE_URL') ?? 'https://twf.ecologik.net').replace(/\/$/, '')
   const projectName = (note.projects as { name?: string } | null)?.name ?? 'a project'
   const author = note.author_name ?? 'Someone'
 
-  let replyTo: string | null = null
-  if (note.author_id) {
+  // Replies go to whoever is signed in and sending (the note's author).
+  let replyTo: string | null = caller?.user?.email ?? null
+  if (!replyTo && note.author_id) {
     const { data: p } = await admin.from('profiles').select('email').eq('id', note.author_id).maybeSingle()
     replyTo = p?.email ?? null
   }
@@ -90,10 +99,10 @@ Deno.serve(async (req) => {
     const person = tag.people as { name: string; email: string | null; record_type: string } | null
     let status: string
     if (!person?.email) status = 'no email'
-    else if (!from || !key) status = 'email not set up (NOTIFY_FROM / SENDGRID_API_KEY)'
+    else if (!key) status = 'email not set up (SENDGRID_API_KEY)'
     else {
       const link = person.record_type === 'staff' ? `${siteUrl}/projects/${note.project_id}?tab=notes` : null
-      const subject = `${author} tagged you in a note on ${projectName}`
+      const subject = `${projectName} Note`
       const plain =
         `${author} tagged you in a note on ${projectName}:\n\n${text}\n\n` +
         (link ? `Open the project: ${link}\n\n` : '') +

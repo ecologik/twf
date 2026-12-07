@@ -792,6 +792,9 @@ table.co-table th, table.co-table td { padding-left: 0.5rem; padding-right: 0.5r
 .note-input-wrap { position: relative; }
 .note-input-wrap textarea { width: 100%; resize: vertical; min-height: 4.5rem; font: inherit; }
 .note-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 0.4rem; }
+.note-actions > span { margin-right: auto; }
+.note-email { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; white-space: nowrap; }
+.note-email input { margin: 0; }
 .tag-menu {
   position: absolute; left: 0; top: 100%; z-index: 20; min-width: 280px; max-width: 100%; margin-top: 2px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
