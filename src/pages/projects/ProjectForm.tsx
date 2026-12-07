@@ -13,6 +13,7 @@ import LoadModelTab from './LoadModelTab'
 import PeopleTab from './PeopleTab'
 import NotesTab from './NotesTab'
 import PublicImages from './PublicImages'
+import ProgramCard from './ProgramCard'
 import type { FeatureCollection } from 'geojson'
 import StageBar from './StageBar'
 import ProjectTabs, { PROJECT_TABS, TabPlaceholder, type TabKey } from './ProjectTabs'
@@ -59,6 +60,8 @@ export default function ProjectForm() {
   const [picking, setPicking] = useState(false)
   const [stage, setStage] = useState('planning')
   const [isPublic, setIsPublic] = useState(false)
+  const [programId, setProgramId] = useState<string | null>(null)
+  const [programCount, setProgramCount] = useState<number | null>(null)
   const [stageBusy, setStageBusy] = useState(false)
   const [stageError, setStageError] = useState<string | null>(null)
   // The pin's HUC-10 watershed, and which pin ("lat,lng") it was looked up for.
@@ -96,6 +99,7 @@ export default function ProjectForm() {
           setSavedName(p.name)
           setStage(p.stage ?? 'planning')
           setIsPublic(!!p.is_public)
+          setProgramId(p.program_id)
           setMapShapes(p.map_shapes)
           setDriveLink(p.drive_folder_id ? driveFolderUrl(p.drive_folder_id) : '')
           setCoverPath(p.cover_path)
@@ -208,6 +212,7 @@ export default function ProjectForm() {
     if (!name.trim()) return setError('Give the project a name.')
     if ((lat.trim() || lng.trim()) && !pin) return setError('Latitude and longitude need to be numbers, or both left empty.')
     if (driveLink.trim() && !folderId) return setError("That doesn't look like a Google Drive folder link.")
+    if (isNew && programCount && !programId) return setError('Pick the program this project belongs to.')
 
     setBusy(true)
     setSavedAt(null)
@@ -231,8 +236,9 @@ export default function ProjectForm() {
       huc8_name: h?.huc8_name ?? null,
     }
     if (isNew) {
-      // A new project opens on its own page, where the other tabs appear.
-      const { data, error } = await supabase.from('projects').insert(row).select('id').single()
+      // A new project opens on its own page, where the other tabs appear. The
+      // database puts the program's people on it as it is added.
+      const { data, error } = await supabase.from('projects').insert({ ...row, program_id: programId }).select('id').single()
       setBusy(false)
       if (error) setError(error.message)
       else navigate(`/projects/${data.id}`, { replace: true })
@@ -453,6 +459,21 @@ export default function ProjectForm() {
                 )}
               </div>
             </section>
+
+            <ProgramCard
+              projectId={id ?? null}
+              programId={programId}
+              onChange={setProgramId}
+              onPrograms={setProgramCount}
+              onPeopleChanged={() =>
+                id &&
+                supabase
+                  .from('project_people')
+                  .select('id', { count: 'exact', head: true })
+                  .eq('project_id', id)
+                  .then(({ count }) => setPeopleCount(count ?? null))
+              }
+            />
 
             <section className="card field">
               <div className="field-head">

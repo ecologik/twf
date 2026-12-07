@@ -27,7 +27,9 @@ export type ProjectPerson = {
   person_id: string
   role: Role
   note: string | null
+  /** The program that put them on the project (null = added by hand). */
+  program_id: string | null
   created_at: string
 }
 
-export const LINK_COLUMNS = 'id, project_id, person_id, role, note, created_at'
+export const LINK_COLUMNS = 'id, project_id, person_id, role, note, program_id, created_at'
