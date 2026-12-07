@@ -108,7 +108,7 @@ export default function ProjectContractors({
         <div>
           <h2 className="card-title">Contractors on this project</h2>
           <p className="muted small">
-            Companies whose people are on this project as Contractor. Adding a company puts the people you tick (its main contact to start with) on People too.
+            Companies whose people are on this project as Contractor. Adding a company puts the people you tick (its main contact to start with) on People too. Take extra people off with × on People; the last one from each company stays until the company comes off here.
           </p>
         </div>
         {!adding && (
