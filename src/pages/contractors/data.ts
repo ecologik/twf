@@ -107,3 +107,15 @@ export function useContractorData() {
 
   return { contractors, setContractors, people, setPeople, error, ...derived }
 }
+
+/**
+ * Who to put on a project first for a company: an owner, else a principal or
+ * president, else the first person (by name).
+ */
+export function pickContact<T extends { title: string | null }>(list: T[]): T | undefined {
+  return (
+    list.find((p) => /owner/i.test(p.title ?? '')) ??
+    list.find((p) => /principal|president/i.test(p.title ?? '')) ??
+    list[0]
+  )
+}

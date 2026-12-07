@@ -877,3 +877,4 @@ button.column-picker-button.active { border-color: var(--accent); color: var(--a
 .saved-maps-nothumb { display: grid; place-items: center; padding: 0.25rem; font-size: 0.7rem; overflow: hidden; word-break: break-all; }
 .saved-maps-grid a:hover img, .saved-maps-grid a:hover .saved-maps-nothumb { border-color: var(--accent); }
 .saved-maps-grid .muted { font-size: 0.72rem; }
+.pc-pick { display: flex; flex-direction: column; gap: 0.3rem; }
