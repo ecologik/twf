@@ -18,6 +18,7 @@ const LIST_COLUMNS: ColumnDef[] = [
   { id: 'location', label: 'Location' },
   { id: 'description', label: 'Description', default: false },
   { id: 'stage', label: 'Stage' },
+  { id: 'program', label: 'Program' },
   { id: 'huc10', label: 'Watershed (HUC-10)' },
   { id: 'huc8', label: 'Watershed (HUC-8)', default: false },
   { id: 'type', label: 'Project type' },
@@ -51,6 +52,7 @@ export default function ProjectList() {
   const [picked, setPicked] = useState<Set<string>>(new Set()) // practice type pills; empty = all
   const [stages, setStages] = useState<Set<string>>(new Set()) // stage pills; empty = all
   const [showMap, setShowMap] = useState(false)
+  const [programNames, setProgramNames] = useState<Map<string, string>>(new Map())
   const cols = useListColumns('projects', LIST_COLUMNS)
   const show = cols.show
 
@@ -67,6 +69,10 @@ export default function ProjectList() {
       .from('load_model_entries')
       .select('project_id, practice_type')
       .then(({ data }) => setLoadTypes(data ?? []))
+    supabase
+      .from('programs')
+      .select('id, name')
+      .then(({ data }) => setProgramNames(new Map((data ?? []).map((p) => [p.id as string, p.name as string]))))
   }, [])
 
   /**
@@ -291,6 +297,7 @@ export default function ProjectList() {
                   {show('location') && <th>Location</th>}
                   {show('description') && <th>Description</th>}
                   {show('stage') && <th>Stage</th>}
+                  {show('program') && <th>Program</th>}
                   {show('huc10') && <th>Watershed (HUC-10)</th>}
                   {show('huc8') && <th>Watershed (HUC-8)</th>}
                   {show('type') && <th>Project type</th>}
@@ -313,6 +320,17 @@ export default function ProjectList() {
                     {show('stage') && (
                       <td>
                         <StageCell stage={p.stage} />
+                      </td>
+                    )}
+                    {show('program') && (
+                      <td className="small">
+                        {p.program_id && programNames.has(p.program_id) ? (
+                          <Link to={`/programs?program=${p.program_id}`} onClick={(e) => e.stopPropagation()}>
+                            {programNames.get(p.program_id)}
+                          </Link>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
                       </td>
                     )}
                     {show('huc10') && <td className="muted small">{p.huc10 ? hucLabel(p.huc10_name, p.huc10) : '—'}</td>}

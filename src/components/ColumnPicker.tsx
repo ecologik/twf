@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../auth/context'
 import { supabase } from '../lib/supabase'
 
-export type ListName = 'projects' | 'people' | 'contractors'
+export type ListName = 'projects' | 'people' | 'contractors' | 'programs'
 
 export type ColumnDef = {
   id: string

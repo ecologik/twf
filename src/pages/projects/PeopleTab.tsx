@@ -14,6 +14,7 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [companies, setCompanies] = useState<Contractor[]>([])
+  const [programNames, setProgramNames] = useState<Map<string, string>>(new Map())
 
   useEffect(() => {
     supabase
@@ -34,6 +35,10 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
       .select(CONTRACTOR_COLUMNS)
       .order('name')
       .then(({ data }) => setCompanies(((data ?? []) as Contractor[]).map(normalize)))
+    supabase
+      .from('programs')
+      .select('id, name')
+      .then(({ data }) => setProgramNames(new Map((data ?? []).map((p) => [p.id as string, p.name as string]))))
   }, [projectId])
 
   useEffect(() => {
@@ -125,6 +130,9 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
                       {p.email && p.phone && <span className="muted"> · </span>}
                       {p.phone && <span className="muted">{p.phone}</span>}
                     </span>
+                  )}
+                  {l.program_id && programNames.has(l.program_id) && (
+                    <span className="muted small">From the {programNames.get(l.program_id)} program</span>
                   )}
                   {p && needsW9(p) && !p.w9_drive_file_id && l.role !== 'contact' && (
                     <span className="w9-missing small">⚠ No W-9</span>
