@@ -20,7 +20,15 @@ type Note = {
 type Tag = { person_id: string; emailed_at: string | null; email_status: string | null }
 
 /** Someone who can be tagged: on this project, or staff. */
-type Taggable = { id: string; name: string; email: string | null; photo_path: string | null; label: string }
+type Taggable = {
+  id: string
+  name: string
+  email: string | null
+  photo_path: string | null
+  deceased: boolean
+  no_communication: boolean
+  label: string
+}
 
 const NOTE_COLUMNS = 'id, project_id, body, author_id, author_name, created_at, project_note_tags(person_id, emailed_at, email_status)'
 
@@ -54,11 +62,19 @@ export default function NotesTab({ projectId, onCount }: { projectId: string; on
         if (rows.some((n) => n.project_note_tags.length)) markTagsSeen(rows.map((n) => n.id))
       })
     Promise.all([
-      supabase.from('project_people').select('person_id, role, people(id, name, email, photo_path, record_type)').eq('project_id', projectId),
-      supabase.from('people').select('id, name, email, photo_path, record_type').eq('record_type', 'staff'),
+      supabase.from('project_people').select('person_id, role, people(id, name, email, photo_path, record_type, deceased, no_communication)').eq('project_id', projectId),
+      supabase.from('people').select('id, name, email, photo_path, record_type, deceased, no_communication').eq('record_type', 'staff'),
     ]).then(([links, staff]) => {
       const map = new Map<string, Taggable>()
-      type P = { id: string; name: string; email: string | null; photo_path: string | null; record_type: string }
+      type P = {
+        id: string
+        name: string
+        email: string | null
+        photo_path: string | null
+        record_type: string
+        deceased: boolean
+        no_communication: boolean
+      }
       for (const l of (links.data ?? []) as unknown as { role: string; people: P | null }[]) {
         const p = l.people
         if (!p) continue
@@ -167,7 +183,19 @@ function tagSummary(tags: Tag[], body: string, byId: Map<string, Taggable>) {
   const name = (id: string) => byId.get(id)?.name ?? nameInBody.get(id) ?? 'someone'
   const groups: Record<string, string[]> = {}
   for (const t of tags) {
-    const s = !t.emailed_at ? 'Tagged (not emailed):' : t.email_status === 'sent' ? 'Emailed' : t.email_status === 'no email' ? 'No email address for' : t.email_status ? `Couldn't email (${t.email_status}):` : 'Emailing'
+    const s = !t.emailed_at
+      ? 'Tagged (not emailed):'
+      : t.email_status === 'sent'
+        ? 'Emailed'
+        : t.email_status === 'no email'
+          ? 'No email address for'
+          : t.email_status === 'no communication'
+            ? 'Not emailed (no communication):'
+            : t.email_status === 'deceased'
+              ? 'Not emailed (deceased):'
+              : t.email_status
+                ? `Couldn't email (${t.email_status}):`
+                : 'Emailing'
     ;(groups[s] ??= []).push(name(t.person_id))
   }
   return Object.entries(groups)
@@ -336,7 +364,13 @@ function Composer({
                   <span>
                     <strong>{t.name}</strong> <span className="muted small">{t.label}</span>
                   </span>
-                  {!t.email && <span className="muted small tag-noemail">no email</span>}
+                  {t.deceased ? (
+                    <span className="muted small tag-noemail">deceased</span>
+                  ) : t.no_communication ? (
+                    <span className="muted small tag-noemail">no communication</span>
+                  ) : (
+                    !t.email && <span className="muted small tag-noemail">no email</span>
+                  )}
                 </button>
               ))
             )}

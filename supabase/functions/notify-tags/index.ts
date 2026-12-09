@@ -3,7 +3,9 @@
 // The Notes tab calls it with { note_id } right after posting a note. Admins
 // only (JWT checks on; the caller must pass public.is_admin()). Each tag is
 // claimed atomically (project_note_tags.emailed_at), so calling it twice never
-// sends twice. Tagged people with no email address get email_status 'no email'.
+// sends twice. Tagged people with no email address get email_status 'no email';
+// people marked Deceased or No communication on their People record are never
+// emailed (email_status 'deceased' / 'no communication').
 //
 // Staff get a link to the project's notes; everyone else (landowners,
 // farmers, contractors) can't sign in, so they get the note text only. Replies
@@ -75,7 +77,7 @@ Deno.serve(async (req) => {
     .update({ emailed_at: new Date().toISOString() })
     .eq('note_id', noteId)
     .is('emailed_at', null)
-    .select('person_id, people(name, email, record_type)')
+    .select('person_id, people(name, email, record_type, deceased, no_communication)')
   if (claimError) return json({ error: claimError.message }, 500)
   if (!claimed?.length) return json({ results: [] })
 
@@ -96,9 +98,17 @@ Deno.serve(async (req) => {
   const results: { person_id: string; status: string }[] = []
 
   for (const tag of claimed) {
-    const person = tag.people as { name: string; email: string | null; record_type: string } | null
+    const person = tag.people as {
+      name: string
+      email: string | null
+      record_type: string
+      deceased: boolean | null
+      no_communication: boolean | null
+    } | null
     let status: string
-    if (!person?.email) status = 'no email'
+    if (person?.deceased) status = 'deceased'
+    else if (person?.no_communication) status = 'no communication'
+    else if (!person?.email) status = 'no email'
     else if (!key) status = 'email not set up (SENDGRID_API_KEY)'
     else {
       const link = person.record_type === 'staff' ? `${siteUrl}/projects/${note.project_id}?tab=notes` : null

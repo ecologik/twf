@@ -4,6 +4,7 @@ import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import { ROLES, roleName, type ProjectPerson } from './links'
 import PersonPanel from './PersonPanel'
+import { PersonFlags } from './flags'
 import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
 import { Avatar, usePhotoUrls } from './photos'
 import {
@@ -212,7 +213,7 @@ export default function PeopleList() {
               {shown.map((p) => (
                 <tr
                   key={p.id}
-                  className={`clickable${open === p.id ? ' selected' : ''}`}
+                  className={`clickable${open === p.id ? ' selected' : ''}${p.deceased ? ' deceased' : ''}`}
                   onClick={() => setOpen(p.id)}
                 >
                   <td>
@@ -223,6 +224,7 @@ export default function PeopleList() {
                           <strong>{p.name}</strong>
                         </button>
                         {p.title && <div className="muted small">{p.title}</div>}
+                        <PersonFlags person={p} />
                       </div>
                     </div>
                   </td>
