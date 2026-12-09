@@ -938,3 +938,23 @@ table.people-table tr.deceased td { opacity: 0.7; }
 .kind-email { --kind: #2f6fb3; }
 .kind-phone { --kind: #c98a12; }
 .kind-event { --kind: #8a5bb0; }
+
+/* People page: Recent activity card */
+.recent-activity { padding: 0.9rem 1.25rem; margin-bottom: 1rem; }
+.recent-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+button.recent-toggle { display: inline-flex; align-items: baseline; gap: 0.5rem; color: var(--text); text-decoration: none; padding: 0; }
+.recent-toggle .card-title { margin: 0; }
+.recent-caret { width: 1rem; color: var(--muted); }
+.recent-kinds { margin: 0.75rem 0 0.25rem; }
+.recent-list { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.recent-list li { border-top: 1px solid var(--border); }
+.recent-list li:first-child { border-top: 0; }
+button.recent-item {
+  display: flex; align-items: flex-start; gap: 0.65rem; width: 100%; text-align: left;
+  padding: 0.55rem 0.4rem; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit;
+}
+button.recent-item:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.recent-main { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; flex: 1; }
+.recent-meta { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.recent-body { color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.recent-more { margin-top: 0.35rem; }

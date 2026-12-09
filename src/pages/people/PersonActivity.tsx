@@ -12,7 +12,7 @@ export const ACTIVITY_KINDS = [
 
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number]['id']
 
-const kindName = (id: string) => ACTIVITY_KINDS.find((k) => k.id === id)?.name ?? id
+export const kindName = (id: string) => ACTIVITY_KINDS.find((k) => k.id === id)?.name ?? id
 
 type Activity = {
   id: string
@@ -28,13 +28,13 @@ type Activity = {
 const COLUMNS = 'id, person_id, kind, happened_on, body, author_id, author_name, created_at'
 
 /** Today in the browser's time zone, as YYYY-MM-DD. */
-const today = () => {
+export const today = () => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 /** "Dec 7, 2026" from a YYYY-MM-DD date (read as a local date, not UTC midnight). */
-const longDate = (ymd: string) => {
+export const longDate = (ymd: string) => {
   const [y, m, d] = ymd.split('-').map(Number)
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
@@ -47,7 +47,7 @@ const newestFirst = (a: Activity, b: Activity) =>
  * email, phone, event), newest first, with who logged it. Entries save
  * straight away (not part of the panel's Save); authors can delete their own.
  */
-export default function PersonActivity({ personId }: { personId: string }) {
+export default function PersonActivity({ personId, onChange }: { personId: string; onChange?: () => void }) {
   const { profile } = useAuth()
   const [items, setItems] = useState<Activity[] | null>(null)
   const [kind, setKind] = useState<ActivityKind>('in_person')
@@ -82,6 +82,7 @@ export default function PersonActivity({ personId }: { personId: string }) {
     setBusy(false)
     if (error) return setError(error.message)
     setItems((prev) => [...(prev ?? []), data as Activity].sort(newestFirst))
+    onChange?.()
     setBody('')
     setDate(today())
   }
@@ -91,7 +92,10 @@ export default function PersonActivity({ personId }: { personId: string }) {
     setError(null)
     const { error } = await supabase.from('person_activities').delete().eq('id', a.id)
     if (error) setError(error.message)
-    else setItems((prev) => (prev ?? []).filter((x) => x.id !== a.id))
+    else {
+      setItems((prev) => (prev ?? []).filter((x) => x.id !== a.id))
+      onChange?.()
+    }
   }
 
   return (

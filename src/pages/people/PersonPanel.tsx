@@ -39,6 +39,7 @@ export default function PersonPanel({
   onDeleted,
   onLinksChange,
   onPhotoChange,
+  onActivityChange,
 }: {
   person: Person | null
   newType?: RecordType
@@ -46,6 +47,8 @@ export default function PersonPanel({
   companies?: Company[]
   onLinksChange?: (personId: string, links: ProjectPerson[]) => void
   onPhotoChange?: (personId: string, path: string | null) => void
+  /** Called after an Activity log entry is added or deleted. */
+  onActivityChange?: () => void
   onClose: () => void
   onSaved: (p: Person) => void
   onDeleted: (id: string) => void
@@ -397,7 +400,7 @@ export default function PersonPanel({
             </section>
 
             {person ? (
-              <PersonActivity personId={person.id} />
+              <PersonActivity personId={person.id} onChange={onActivityChange} />
             ) : (
               <section>
                 <h3 className="person-section">Activity log</h3>
