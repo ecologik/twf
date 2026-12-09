@@ -13,6 +13,7 @@ import LoadModelTab from './LoadModelTab'
 import PeopleTab from './PeopleTab'
 import NotesTab from './NotesTab'
 import MonitoringTab from './MonitoringTab'
+import FundingTab from './FundingTab'
 import PublicImages from './PublicImages'
 import ProgramCard from './ProgramCard'
 import type { FeatureCollection } from 'geojson'
@@ -56,6 +57,7 @@ export default function ProjectForm() {
   const [loadCount, setLoadCount] = useState<number | null>(null)
   const [peopleCount, setPeopleCount] = useState<number | null>(null)
   const [notesCount, setNotesCount] = useState<number | null>(null)
+  const [fundingCount, setFundingCount] = useState<number | null>(null)
   // Active maintenance tasks (null until counted).
   const [maintCount, setMaintCount] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -98,6 +100,16 @@ export default function ProjectForm() {
       .eq('project_id', id)
       .eq('active', true)
       .then(({ count }) => setMaintCount(count ?? 0))
+  }, [id, isNew])
+
+  useEffect(() => {
+    if (isNew) return
+    // Missing table (funding migration not run yet) just leaves no badge.
+    supabase
+      .from('funding_allocations')
+      .select('budget_id')
+      .eq('project_id', id)
+      .then(({ data }) => setFundingCount(new Set((data ?? []).map((r) => r.budget_id as string)).size))
   }, [id, isNew])
 
   useEffect(() => {
@@ -339,7 +351,7 @@ export default function ProjectForm() {
           . Add its site visits and maintenance tasks there.
         </p>
       )}
-      {!isNew && <ProjectTabs active={tab} onChange={setTab} hide={showMonitoring ? [] : ['monitoring']} counts={{ monitoring: maintCount || undefined, map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined, notes: notesCount || undefined }} />}
+      {!isNew && <ProjectTabs active={tab} onChange={setTab} hide={showMonitoring ? [] : ['monitoring']} counts={{ monitoring: maintCount || undefined, map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined, notes: notesCount || undefined, funding: fundingCount || undefined }} />}
 
       {tab === 'monitoring' && id && showMonitoring ? (
         <MonitoringTab projectId={id} stageName={stageLists.name(stageId)} inMonitoring={inMonitoring} onCount={setMaintCount} />
@@ -357,6 +369,8 @@ export default function ProjectForm() {
         <LoadModelTab projectId={id} onCount={setLoadCount} />
       ) : tab === 'people' && id ? (
         <PeopleTab projectId={id} onCount={setPeopleCount} />
+      ) : tab === 'funding' && id ? (
+        <FundingTab projectId={id} onCount={setFundingCount} />
       ) : tab === 'notes' && id ? (
         <NotesTab projectId={id} onCount={setNotesCount} />
       ) : tab !== 'overview' && tab !== 'monitoring' ? (

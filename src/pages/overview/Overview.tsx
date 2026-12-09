@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase'
 import { hucLabel } from '../../map/huc'
 import { useStages } from '../../lib/stages'
 import { PROJECT_COLUMNS, type Project } from '../projects/types'
+import { budgetStats, daysUntil as fundDaysUntil, isCurrent, lastQuarters, money as fundMoney, moneyShort, niceDate as fundDate, pct, quarterOf, useFunding, type FundingSource } from '../funding/data'
 import { REMIND_DAYS, daysUntil, dueState, dueText, money, niceDate, yearlyUpkeep, type MaintenanceTask } from '../projects/maintenance'
 
 /** How far ahead the Maintenance due card looks. */
@@ -128,6 +129,65 @@ function HBars({ rows, fmt, empty }: {
   )
 }
 
+type QuarterBar = { q: string; parts: { src: FundingSource; v: number }[]; total: number }
+
+/** Spending per quarter as stacked columns, one colour per funding source; hover a column for its breakdown. */
+function QuarterChart({ bars, sources }: { bars: QuarterBar[]; sources: FundingSource[] }) {
+  const [hover, setHover] = useState<string | null>(null)
+  const max = Math.max(1, ...bars.map((b) => b.total))
+  const h = bars.find((b) => b.q === hover)
+  return (
+    <div className="qc">
+      <div className="qc-legend small">
+        {sources.map((src) => (
+          <span key={src.id}>
+            <i style={{ background: src.color }} />
+            {src.code}
+          </span>
+        ))}
+      </div>
+      <div className="qc-plot" onMouseLeave={() => setHover(null)}>
+        {bars.map((b) => (
+          <div
+            key={b.q}
+            className={`qc-col${hover === b.q ? ' on' : ''}`}
+            onMouseEnter={() => setHover(b.q)}
+            onFocus={() => setHover(b.q)}
+            tabIndex={0}
+            aria-label={`${b.q}: ${fundMoney(b.total)}`}
+          >
+            <span className="qc-total mono">{b.total ? moneyShort(b.total) : ''}</span>
+            <span className="qc-stack" style={{ height: `${(b.total / max) * 100}%` }}>
+              {b.parts
+                .filter((p) => p.v > 0)
+                .map((p) => (
+                  <span key={p.src.id} style={{ flexGrow: p.v, background: p.src.color }} />
+                ))}
+            </span>
+            <span className="qc-label small">{b.q.replace(' ', '\u00a0')}</span>
+          </div>
+        ))}
+        {h && h.total > 0 && (
+          <div className="qc-tip small" style={{ left: `${((bars.indexOf(h) + 0.5) / bars.length) * 100}%` }}>
+            <strong>{h.q}</strong>
+            {h.parts
+              .filter((p) => p.v > 0)
+              .map((p) => (
+                <span key={p.src.id}>
+                  <i style={{ background: p.src.color }} />
+                  {p.src.code} <b className="mono">{fundMoney(p.v)}</b>
+                </span>
+              ))}
+            <span>
+              Total <b className="mono">{fundMoney(h.total)}</b>
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function Overview() {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [loads, setLoads] = useState<Load[]>([])
@@ -136,6 +196,8 @@ export default function Overview() {
   const [metric, setMetric] = useState<Metric>('sed')
   const { types } = usePracticeTypes()
   const stageLists = useStages()
+  // Missing tables (funding migration not run yet) leave the money tiles as placeholders.
+  const { data: funding } = useFunding()
 
   useEffect(() => {
     supabase
@@ -272,6 +334,65 @@ export default function Overview() {
     return [...m.values()].sort((a, b) => a.step - b.step || a.name.localeCompare(b.name))
   }, [list, stageLists])
 
+  /** Money committed per HUC-10 (largest first), from each project's share of every budget. */
+  const fundByWatershed = useMemo(() => {
+    if (!funding) return []
+    const perProject = new Map<string, number>()
+    for (const b of funding.budgets)
+      for (const l of budgetStats(b, funding.allocations, funding.spending).lines)
+        perProject.set(l.projectId, (perProject.get(l.projectId) ?? 0) + l.used)
+    const m = new Map<string, number>()
+    for (const [pid, v] of perProject) {
+      const p = byId.get(pid)
+      const k = p?.huc10_name ?? p?.huc10 ?? 'No watershed'
+      m.set(k, (m.get(k) ?? 0) + v)
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+  }, [funding, byId])
+
+  /** Funding: program to date, budgets running now, and spending per quarter. */
+  const fund = useMemo(() => {
+    if (!funding || funding.sources.length === 0) return null
+    const srcById = new Map(funding.sources.map((x) => [x.id, x]))
+    let committed = 0
+    let toProjects = 0
+    let other = 0
+    const projectIds = new Set<string>()
+    const current: { code: string; color: string; amount: number; spent: number; remaining: number; ends: string; label: string; sourceId: string }[] = []
+    const over: { code: string; label: string; by: number; sourceId: string; budgetId: string }[] = []
+    for (const b of funding.budgets) {
+      const st = budgetStats(b, funding.allocations, funding.spending)
+      committed += st.used
+      toProjects += st.projects
+      other += st.other
+      st.lines.forEach((l) => projectIds.add(l.projectId))
+      const src = srcById.get(b.source_id)
+      if (st.remaining < 0 && src) over.push({ code: src.code, label: b.label, by: -st.remaining, sourceId: src.id, budgetId: b.id })
+      if (isCurrent(b) && src)
+        current.push({ code: src.code, color: src.color, amount: b.amount, spent: st.spent, remaining: b.amount - st.spent, ends: b.ends_on, label: b.label, sourceId: src.id })
+    }
+    const curAmount = current.reduce((a, c) => a + c.amount, 0)
+    const curSpent = current.reduce((a, c) => a + c.spent, 0)
+    const ending = current.filter((c) => c.remaining > 0).sort((a, b) => (a.ends < b.ends ? -1 : 1))
+    // Spending per quarter, stacked by source.
+    const quarters = lastQuarters(8)
+    const budgetSource = new Map(funding.budgets.map((b) => [b.id, b.source_id]))
+    const cells = new Map<string, number>()
+    for (const sp of funding.spending) {
+      const q = quarterOf(sp.spent_on)
+      const sid = budgetSource.get(sp.budget_id)
+      if (!sid || !quarters.includes(q)) continue
+      cells.set(`${q}|${sid}`, (cells.get(`${q}|${sid}`) ?? 0) + sp.amount)
+    }
+    const used = funding.sources.filter((src) => quarters.some((q) => cells.get(`${q}|${src.id}`)))
+    const bars = quarters.map((q) => ({
+      q,
+      parts: used.map((src) => ({ src, v: cells.get(`${q}|${src.id}`) ?? 0 })),
+      total: used.reduce((a, src) => a + (cells.get(`${q}|${src.id}`) ?? 0), 0),
+    }))
+    return { committed, toProjects, other, projects: projectIds.size, current, curAmount, curSpent, ending, over, bars, chartSources: used, sources: funding.sources.length }
+  }, [funding])
+
   /** Data gaps staff can fix today, each with a link. */
   const attention = useMemo(() => {
     const items: { key: string; title: string; detail: string; to: string }[] = []
@@ -292,6 +413,11 @@ export default function Overview() {
         detail: `Add site visits on the Monitoring tab. ${names(noTasks)}`,
         to: noTasks.length === 1 ? `/projects/${noTasks[0].id}?tab=monitoring` : '/projects',
       })
+    for (const o of fund?.over ?? [])
+      items.push({ key: `over${o.budgetId}`, title: `${o.code} ${o.label} is ${fundMoney(o.by)} over budget`, detail: 'More is allocated and spent than the budget holds.', to: `/funding/${o.sourceId}?budget=${o.budgetId}` })
+    for (const c of fund?.ending ?? [])
+      if (fundDaysUntil(c.ends) <= 90)
+        items.push({ key: `end${c.sourceId}${c.label}`, title: `${c.code} ${c.label} ends ${fundDate(c.ends)}`, detail: `${fundMoney(c.remaining)} not spent yet.`, to: `/funding/${c.sourceId}` })
     if (noPin.length)
       items.push({ key: 'pin', title: `${noPin.length} ${noPin.length === 1 ? 'project has' : 'projects have'} no map pin`, detail: names(noPin), to: one(noPin) })
     if (noHuc.length)
@@ -303,7 +429,7 @@ export default function Overview() {
     if (stats.untaggedLoads)
       items.push({ key: 'load', title: `${stats.untaggedLoads} load model ${stats.untaggedLoads === 1 ? 'entry has' : 'entries have'} no map practice type`, detail: 'Pick one on the project\'s Load model tab.', to: '/projects' })
     return items
-  }, [list, loads, tasks, stageLists, stats.untaggedShapes, stats.untaggedLoads])
+  }, [list, loads, tasks, stageLists, stats.untaggedShapes, stats.untaggedLoads, fund])
 
   /** Newest changes: projects added or edited, load model imports (grouped per project and day). */
   const activity = useMemo(() => {
@@ -352,7 +478,7 @@ export default function Overview() {
         <div>
           <h1>Program overview</h1>
           <p className="muted ov-intro">
-            Every project and practice in TWF's watersheds, rolled up from the project records. Funding figures join as that section is built.
+            Every project and practice in TWF's watersheds, rolled up from the project records and the Funding section.
           </p>
         </div>
         <span className="ov-chip">
@@ -389,28 +515,66 @@ export default function Overview() {
         />
       </section>
 
-      {/* Money: nothing to show until Funding is built */}
-      <section className="ov-grid ov-money" aria-label="Funding">
-        <PendingTile hero label="Total committed to watershed work, program to date" needs="Budgets, expenditures and partners arrive with the Funding section." />
-        <PendingTile label="Grant funds drawn" needs="Share of each award drawn so far (§319, LARE, TWF funds)." />
-        <PendingTile label="Match secured" needs="Match secured against what each grant requires." />
-        <PendingTile label="Unspent before expiry" needs="Money at risk and the next award to expire." />
-      </section>
+      {/* Money: from the Funding section */}
+      {fund ? (
+        <section className="ov-grid ov-money" aria-label="Funding">
+          <Link to="/funding" className="ov-tile ov-hero ov-link">
+            <div className="ov-label">Total committed to watershed work, program to date</div>
+            <div className="ov-value">{moneyShort(fund.committed)}</div>
+            <div className="ov-sub">
+              {fundMoney(fund.toProjects)} to {fund.projects} {fund.projects === 1 ? 'project' : 'projects'} · {fundMoney(fund.other)} other spending · {fund.sources}{' '}
+              {fund.sources === 1 ? 'source' : 'sources'}
+            </div>
+          </Link>
+          <Tile
+            label="Funds spent"
+            value={fund.curAmount ? `${pct(fund.curSpent, fund.curAmount)}%` : '—'}
+            sub={
+              fund.current.length
+                ? fund.current.map((c) => `${c.code} ${pct(c.spent, c.amount)}%`).join(' · ') + ` of budgets running now`
+                : 'No budget includes today. Add one on Funding.'
+            }
+          />
+          <PendingTile label="Match secured" needs="Match against what each grant requires isn't tracked yet." />
+          <Tile
+            label="Unspent before expiry"
+            value={fund.curAmount ? moneyShort(fund.curAmount - fund.curSpent) : '—'}
+            sub={
+              fund.ending[0]
+                ? `${fund.ending[0].code} ${fund.ending[0].label} ends ${fundDate(fund.ending[0].ends)} with ${fundMoney(fund.ending[0].remaining)} unspent`
+                : 'Nothing unspent in budgets running now'
+            }
+          />
+        </section>
+      ) : (
+        <section className="ov-grid ov-money" aria-label="Funding">
+          <PendingTile hero label="Total committed to watershed work, program to date" needs="Add budgets on the Funding page and allocate them on each project's Funding tab." />
+          <PendingTile label="Funds spent" needs="Share of each budget spent so far (§319, LARE, TWF funds)." />
+          <PendingTile label="Match secured" needs="Match secured against what each grant requires." />
+          <PendingTile label="Unspent before expiry" needs="Money left and the next budget to end." />
+        </section>
+      )}
 
       <section className="ov-grid ov-two" aria-label="Charts">
         <div className="card ov-card">
           <div className="ov-card-head">
-            <h2>Expenditure by quarter and practice</h2>
-            <span className="ov-soon">Not tracked yet</span>
+            <h2>Spending by quarter and source</h2>
+            <span className="muted small">last 8 quarters</span>
           </div>
-          <div className="ov-chart-ghost" aria-hidden="true">
-            {[38, 30, 56, 44].map((h, i) => (
-              <span key={i} style={{ height: `${h}%` }} />
-            ))}
-          </div>
-          <p className="ov-note">
-            Quarterly spending, stacked by practice type, appears here once invoices and expenditures are entered in Funding.
-          </p>
+          {fund && fund.bars.some((b) => b.total > 0) ? (
+            <QuarterChart bars={fund.bars} sources={fund.chartSources} />
+          ) : (
+            <>
+              <div className="ov-chart-ghost" aria-hidden="true">
+                {[38, 30, 56, 44].map((h, i) => (
+                  <span key={i} style={{ height: `${h}%` }} />
+                ))}
+              </div>
+              <p className="ov-note">
+                Quarterly spending, stacked by funding source, appears here once spending is recorded on projects' Funding tabs or as spend-downs on the Funding page.
+              </p>
+            </>
+          )}
         </div>
 
         <div className="card ov-card">
@@ -495,7 +659,11 @@ export default function Overview() {
             fmt={(v) => num(v)}
             empty="No projects yet."
           />
-          <p className="ov-note">Committed dollars per watershed join this card once Funding is built.</p>
+          <p className="ov-note">
+            {fundByWatershed.length
+              ? `Committed: ${fundByWatershed.map(([n, v]) => `${n} ${moneyShort(v)}`).join(' · ')}`
+              : 'Committed dollars per watershed show here once projects have funding.'}
+          </p>
         </div>
         <div className="card ov-card">
           <div className="ov-card-head">
@@ -570,7 +738,7 @@ export default function Overview() {
               ))}
             </ul>
           )}
-          <p className="ov-note">Grant deadlines, reporting windows and expiring insurance join this list as Funding and Contractors are built.</p>
+          <p className="ov-note">Includes funding budgets that are over, or end within 90 days with money unspent.</p>
         </div>
         <div className="card ov-card">
           <div className="ov-card-head">
