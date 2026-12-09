@@ -13,6 +13,8 @@ export type Stage = {
   sort_order: number
   /** Projects here count as closed out. */
   is_closed: boolean
+  /** Monitoring/maintenance stage: also closed out, and opens the project's Monitoring tab. */
+  is_monitoring: boolean
 }
 
 const byOrder = (a: Stage, b: Stage) => a.sort_order - b.sort_order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -21,7 +23,7 @@ let cache: Promise<Stage[]> | null = null
 
 export function loadStages(force = false): Promise<Stage[]> {
   if (!cache || force) {
-    cache = Promise.resolve(supabase.from('stages').select('id, program_id, name, sort_order, is_closed')).then(
+    cache = Promise.resolve(supabase.from('stages').select('id, program_id, name, sort_order, is_closed, is_monitoring')).then(
       ({ data, error }) => {
         if (error) {
           cache = null
@@ -43,6 +45,7 @@ export type StageLists = {
   hasOwn: (programId: string | null | undefined) => boolean
   name: (stageId: string | null | undefined) => string
   isClosed: (stageId: string | null | undefined) => boolean
+  isMonitoring: (stageId: string | null | undefined) => boolean
 }
 
 export function stageLists(stages: Stage[]): StageLists {
@@ -62,6 +65,7 @@ export function stageLists(stages: Stage[]): StageLists {
     hasOwn,
     name: (id) => (id && byId.get(id)?.name) || '—',
     isClosed: (id) => !!id && !!byId.get(id)?.is_closed,
+    isMonitoring: (id) => !!id && !!byId.get(id)?.is_monitoring,
   }
 }
 
