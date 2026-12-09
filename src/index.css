@@ -1118,3 +1118,25 @@ a.ov-tile.ov-link:hover { border-color: var(--accent); }
 }
 .qc-tip span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .qc-tip b { margin-left: auto; padding-left: 0.75rem; font-weight: 600; }
+
+/* Funding: period filter (pills + two-handled month slider) */
+.fund-period-card { margin-top: 1rem; }
+.fund-page .fund-period-card { margin-top: 0; }
+.period { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.period-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.period-row .pill-row { margin: 0; }
+.period-label { margin-left: auto; font-family: var(--font-heading); font-size: 0.95rem; }
+.period-slider { display: flex; align-items: center; gap: 0.75rem; }
+.period-end { white-space: nowrap; }
+.range2 { position: relative; flex: 1; height: 28px; }
+.range2-track { position: absolute; left: 9px; right: 9px; top: 12px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--twf-navy) 12%, transparent); }
+.range2-track::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--lo); right: calc(100% - var(--hi)); background: var(--accent); border-radius: 3px; }
+.range2 input[type="range"] { position: absolute; inset: 0; width: 100%; margin: 0; padding: 0; border: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
+.range2 input[type="range"]:focus { outline: none; }
+.range2 input[type="range"]::-webkit-slider-runnable-track { background: none; height: 28px; }
+.range2 input[type="range"]::-moz-range-track { background: none; }
+.range2 input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 18px; height: 18px; margin-top: 5px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); cursor: grab; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+.range2 input[type="range"]::-moz-range-thumb { pointer-events: auto; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); cursor: grab; }
+.range2 input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fund-more { align-self: flex-start; color: var(--accent); }
+.mt-stat-value.small-value { font-size: 1rem; }
