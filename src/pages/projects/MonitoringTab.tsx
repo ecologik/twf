@@ -88,6 +88,8 @@ export default function MonitoringTab({
   const [doing, setDoing] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [showFinished, setShowFinished] = useState(false)
+  // Maintenance reserve allocated on the Funding tab (null: none, or funding not set up).
+  const [reserve, setReserve] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     const [t, l] = await Promise.all([
@@ -97,6 +99,15 @@ export default function MonitoringTab({
     if (t.error || l.error) setError((t.error ?? l.error)!.message)
     setTasks((t.data ?? []) as unknown as MaintenanceTask[])
     setLogs((l.data ?? []) as MaintenanceLog[])
+  }, [projectId])
+
+  useEffect(() => {
+    supabase
+      .from('funding_allocations')
+      .select('amount')
+      .eq('project_id', projectId)
+      .eq('is_reserve', true)
+      .then(({ data, error }) => setReserve(error || !data?.length ? null : data.reduce((a, r) => a + Number(r.amount), 0)))
   }, [projectId])
 
   useEffect(() => {
@@ -325,10 +336,23 @@ export default function MonitoringTab({
           <span className="mt-stat-value">{tenYears ? money(Math.round(tenYears), false) : '—'}</span>
           <span className="muted small">every visit due by {niceDate(addMonths(todayIso(), 120))}</span>
         </div>
-        <div className="mt-stat mt-stat-pending">
+        <div className={`mt-stat${reserve == null ? ' mt-stat-pending' : ''}`}>
           <span className="mt-stat-label">Reserve set aside</span>
-          <span className="mt-stat-value">—</span>
-          <span className="muted small">Money set aside and the gap come with the Funding section.</span>
+          <span className="mt-stat-value">{reserve == null ? '—' : money(Math.round(reserve), false)}</span>
+          <span className="muted small">
+            {reserve == null ? (
+              <>
+                None yet. Tick “Maintenance reserve” when adding funding on the{' '}
+                <Link to={`/projects/${projectId}?tab=funding`}>Funding tab</Link>.
+              </>
+            ) : !tenYears ? (
+              <Link to={`/projects/${projectId}?tab=funding`}>from the Funding tab</Link>
+            ) : reserve >= tenYears ? (
+              'covers the next 10 years'
+            ) : (
+              <span className="warn-text">{money(Math.round(tenYears - reserve), false)} short of the next 10 years</span>
+            )}
+          </span>
         </div>
       </section>
 

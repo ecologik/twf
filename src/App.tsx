@@ -22,6 +22,8 @@ const Stages = lazy(() => import('./pages/admin/Stages'))
 const PeopleList = lazy(() => import('./pages/people/PeopleList'))
 const ContractorList = lazy(() => import('./pages/contractors/ContractorList'))
 const ProgramList = lazy(() => import('./pages/programs/ProgramList'))
+const FundingList = lazy(() => import('./pages/funding/FundingList'))
+const SourcePage = lazy(() => import('./pages/funding/SourcePage'))
 import { SECTIONS } from './nav/sections'
 import TagBell from './nav/TagBell'
 
@@ -97,7 +99,9 @@ function App() {
               <Route path="/people" element={<RequireRole allow={['admin']}><PeopleList /></RequireRole>} />
               <Route path="/contractors" element={<RequireRole allow={['admin']}><ContractorList /></RequireRole>} />
               <Route path="/programs" element={<RequireRole allow={['admin']}><ProgramList /></RequireRole>} />
-              {SECTIONS.filter((s) => !['/', '/projects', '/programs', '/map', '/people', '/contractors', '/public'].includes(s.path)).map((s) => (
+              <Route path="/funding" element={<RequireRole allow={['admin']}><FundingList /></RequireRole>} />
+              <Route path="/funding/:id" element={<RequireRole allow={['admin']}><SourcePage /></RequireRole>} />
+              {SECTIONS.filter((s) => !['/', '/projects', '/programs', '/map', '/people', '/contractors', '/funding', '/public'].includes(s.path)).map((s) => (
                 <Route
                   key={s.path}
                   path={s.path}
