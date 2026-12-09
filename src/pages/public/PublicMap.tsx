@@ -5,7 +5,6 @@ import { supabase } from '../../lib/supabase'
 import BaseLayers from '../../map/BaseLayers'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../../map/leaflet'
 import { colorPin } from '../../map/pins'
-import { stageName } from '../projects/stages'
 
 /**
  * One row of public.public_projects(): the only project data anonymous
@@ -199,7 +198,7 @@ function Drawer({ project, onClose }: { project: PublicProject; onClose: () => v
     <aside className="public-drawer" role="dialog" aria-label={project.name}>
       <div className="public-drawer-head">
         <div>
-          <div className="public-drawer-stage">{stageName(project.stage)}</div>
+          <div className="public-drawer-stage">{project.stage}</div>
           <h2>{project.name}</h2>
         </div>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Close">

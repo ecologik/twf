@@ -4,7 +4,7 @@ import { FT_PER_MILE, M_PER_FT, SQ_M_PER_ACRE, shapeSize } from '../../lib/geo'
 import { UNSET_COLOR, usePracticeTypes } from '../../lib/practices'
 import { supabase } from '../../lib/supabase'
 import { hucLabel } from '../../map/huc'
-import { STAGES } from '../projects/stages'
+import { useStages } from '../../lib/stages'
 import { PROJECT_COLUMNS, type Project } from '../projects/types'
 
 type Load = {
@@ -24,8 +24,6 @@ const METRICS: Record<Metric, { label: string; unit: string; key: keyof Load }> 
   n: { label: 'Nitrogen', unit: 'lb/yr', key: 'nitrogen_lb' },
 }
 
-/** Stages that count as "underway": past Planning and not yet closed out. */
-const UNDERWAY = new Set(['design', 'contracted', 'construction', 'installed', 'monitoring'])
 
 const NONE = '__none__'
 
@@ -132,6 +130,7 @@ export default function Overview() {
   const [error, setError] = useState<string | null>(null)
   const [metric, setMetric] = useState<Metric>('sed')
   const { types } = usePracticeTypes()
+  const stageLists = useStages()
 
   useEffect(() => {
     supabase
@@ -236,7 +235,30 @@ export default function Overview() {
     return { rows, none, huc8s: new Set(rows.map((r) => r.huc8).filter(Boolean)).size }
   }, [list])
 
-  const underway = list.filter((p) => UNDERWAY.has(p.stage)).length
+  /** "Underway": past the first stage of the project's list and not closed out. */
+  const underway = list.filter((p) => {
+    const l = stageLists.listFor(p.program_id)
+    return l.length > 0 && l[0].id !== p.stage_id && !stageLists.isClosed(p.stage_id)
+  }).length
+
+  /**
+   * Projects per stage. Programs can have their own stages, so same-named
+   * stages count together, in order of each name's earliest step.
+   */
+  const pipeline = useMemo(() => {
+    const m = new Map<string, { key: string; name: string; n: number; step: number }>()
+    for (const p of list) {
+      const st = stageLists.byId.get(p.stage_id)
+      if (!st) continue
+      const key = st.name.trim().toLowerCase()
+      const step = stageLists.listFor(p.program_id).indexOf(st)
+      const row = m.get(key) ?? { key, name: st.name, n: 0, step }
+      row.n++
+      row.step = Math.min(row.step, step)
+      m.set(key, row)
+    }
+    return [...m.values()].sort((a, b) => a.step - b.step || a.name.localeCompare(b.name))
+  }, [list, stageLists])
 
   /** Data gaps staff can fix today, each with a link. */
   const attention = useMemo(() => {
@@ -455,11 +477,11 @@ export default function Overview() {
             <span className="muted small">{list.length} total</span>
           </div>
           <HBars
-            rows={STAGES.map((s) => ({ key: s.id, label: s.name, title: s.name, value: list.filter((p) => p.stage === s.id).length }))}
+            rows={pipeline.map((s) => ({ key: s.key, label: s.name, title: s.name, value: s.n }))}
             fmt={(v) => num(v)}
             empty={<>No projects yet. <Link to="/projects/new">Add the first one</Link>.</>}
           />
-          <p className="ov-note">Every project moves through the same seven stages; change a project's stage on its page.</p>
+          <p className="ov-note">Each program can have its own stages (same-named stages count together here); change a project's stage on its page.</p>
         </div>
       </section>
 

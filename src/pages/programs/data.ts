@@ -4,7 +4,13 @@ import { PERSON_COLUMNS, type Person } from '../people/types'
 import { PROGRAM_COLUMNS, PROGRAM_PERSON_COLUMNS, type Program, type ProgramPerson } from './types'
 
 /** A project as the Programs page needs it. */
-export type ProgramProject = { id: string; name: string; stage: string; program_id: string | null }
+export type ProgramProject = {
+  id: string
+  name: string
+  program_id: string | null
+  /** Embedded from public.stages. */
+  stage: { name: string; is_closed: boolean } | null
+}
 
 /** Everything the Programs page shows: programs, their people and their projects. */
 export function useProgramData() {
@@ -34,9 +40,9 @@ export function useProgramData() {
       .then(({ data }) => setPeople((data ?? []) as Person[]))
     supabase
       .from('projects')
-      .select('id, name, stage, program_id')
+      .select('id, name, program_id, stage:stages(name, is_closed)')
       .order('name')
-      .then(({ data }) => setProjects((data ?? []) as ProgramProject[]))
+      .then(({ data }) => setProjects((data ?? []) as unknown as ProgramProject[]))
   }, [])
 
   const derived = useMemo(() => {

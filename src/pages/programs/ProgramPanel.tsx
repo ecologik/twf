@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { ROLES, defaultRole, roleName, roleOrder, type Role } from '../people/links'
 import { recordTypeName, type Person } from '../people/types'
-import { stageName } from '../projects/stages'
-import type { useProgramData } from './data'
+import type { ProgramProject, useProgramData } from './data'
 import { PROGRAM_COLUMNS, PROGRAM_PERSON_COLUMNS, type Program, type ProgramPerson } from './types'
 
 /**
@@ -159,7 +158,7 @@ function ProgramPeople({
         (data.personById.get(a.person_id)?.name ?? '').localeCompare(data.personById.get(b.person_id)?.name ?? ''),
     )
   // Projects a newly added person can also be put on: the program's projects that aren't closed out.
-  const openProjects = data.projectsOf(program.id).filter((p) => p.stage !== 'closed')
+  const openProjects = data.projectsOf(program.id).filter((p) => !p.stage?.is_closed)
   const has = (personId: string, r: Role) => members.some((m) => m.person_id === personId && m.role === r)
   const term = q.trim().toLowerCase()
   const matches = data.people
@@ -351,12 +350,20 @@ function ProgramProjects({
     const { error } = await supabase.from('projects').update({ program_id: program.id }).eq('id', id)
     setBusy(false)
     if (error) onError(error.message)
-    else data.setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, program_id: program.id } : p)))
+    else {
+      // The database moved it onto this program's stages.
+      const { data: row } = await supabase.from('projects').select('stage:stages(name, is_closed)').eq('id', id).maybeSingle()
+      const stage = (row as unknown as { stage: ProgramProject['stage'] } | null)?.stage ?? null
+      data.setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, program_id: program.id, stage } : p)))
+    }
   }
 
   return (
     <section>
       <h3 className="person-section">Projects ({projects.length})</h3>
+      <p className="muted small">
+        <Link to={`/admin/stages?program=${program.id}`}>Stages for this program's projects</Link>
+      </p>
       {projects.length === 0 ? (
         <p className="muted small">No projects in this program yet.</p>
       ) : (
@@ -364,7 +371,7 @@ function ProgramProjects({
           {projects.map((p) => (
             <li key={p.id}>
               <Link to={`/projects/${p.id}`}>{p.name}</Link>
-              <span className="muted small">{stageName(p.stage)}</span>
+              <span className="muted small">{p.stage?.name ?? '—'}</span>
             </li>
           ))}
         </ul>

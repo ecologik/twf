@@ -252,7 +252,7 @@ button.map-toggle.active { border-color: var(--accent); color: var(--accent); }
 .stage-card { padding: 0.9rem 1.25rem 0.75rem; margin-bottom: 1rem; }
 .stage-head { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
 .stage-head .card-title { margin: 0; }
-.stage-track { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.stage-track { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; } /* columns set per list in StageBar */
 button.stage-seg {
   display: flex; flex-direction: column; align-items: stretch; gap: 0.35rem; border: 0; background: none;
   padding: 0; text-align: left; color: var(--muted); font-size: 0.8rem; cursor: pointer;
@@ -315,6 +315,26 @@ label.check input { margin: 0; }
 .practice-table td input:not([type]) { width: 100%; }
 .practice-table td.actions { display: table-cell; text-align: right; white-space: nowrap; width: 1%; }
 .practice-table td.actions button + button { margin-left: 0.5rem; }
+
+/* Stages admin (/admin/stages) */
+.stages-layout { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: 1rem; align-items: start; }
+@media (max-width: 760px) { .stages-layout { grid-template-columns: 1fr; } }
+.stage-lists { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem; }
+.stage-lists-head { margin: 0.6rem 0.5rem 0.15rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+button.stage-list-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; text-align: left;
+  border: 1px solid transparent; background: none; border-radius: 8px; padding: 0.5rem 0.6rem; cursor: pointer; color: inherit;
+}
+button.stage-list-item:hover { background: var(--bg, rgba(0,0,0,0.03)); }
+button.stage-list-item.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.stage-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.stage-editor-head .card-title { margin: 0; }
+.stage-preview { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.2rem; }
+.stage-table td:first-child { width: 3rem; }
+.stage-table td input:not([type]) { width: 100%; }
+.stage-table td.actions { display: table-cell; text-align: right; white-space: nowrap; width: 1%; }
+.stage-table td.actions button + button { margin-left: 0.4rem; }
+.stage-table button.icon-btn { padding-inline: 0.55rem; }
 
 /* Project Load model tab */
 .lm-tab { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem 1.25rem; }

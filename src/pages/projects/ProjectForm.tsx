@@ -16,6 +16,7 @@ import PublicImages from './PublicImages'
 import ProgramCard from './ProgramCard'
 import type { FeatureCollection } from 'geojson'
 import StageBar from './StageBar'
+import { useStages } from '../../lib/stages'
 import ProjectTabs, { PROJECT_TABS, TabPlaceholder, type TabKey } from './ProjectTabs'
 import { PROJECT_COLUMNS, type Project } from './types'
 
@@ -58,7 +59,9 @@ export default function ProjectForm() {
   const [busy, setBusy] = useState(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   const [picking, setPicking] = useState(false)
-  const [stage, setStage] = useState('planning')
+  const [stageId, setStageId] = useState<string | null>(null)
+  const stageLists = useStages()
+  const [programName, setProgramName] = useState<string | null>(null)
   const [isPublic, setIsPublic] = useState(false)
   const [programId, setProgramId] = useState<string | null>(null)
   const [programCount, setProgramCount] = useState<number | null>(null)
@@ -70,6 +73,16 @@ export default function ProjectForm() {
   const [hucState, setHucState] = useState<'idle' | 'looking' | 'error'>('idle')
   const hucLookup = useRef<{ key: string; promise: Promise<HucInfo | null> } | null>(null)
   const [params, setParams] = useSearchParams()
+
+  useEffect(() => {
+    if (!programId) return setProgramName(null)
+    supabase
+      .from('programs')
+      .select('name')
+      .eq('id', programId)
+      .maybeSingle()
+      .then(({ data }) => setProgramName((data?.name as string) ?? null))
+  }, [programId])
   const tabParam = params.get('tab')
   const tab: TabKey = PROJECT_TABS.some((t) => t.key === tabParam) ? (tabParam as TabKey) : 'overview'
   const setTab = (t: TabKey) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })
@@ -97,7 +110,7 @@ export default function ProjectForm() {
           const p = data as Project
           setName(p.name)
           setSavedName(p.name)
-          setStage(p.stage ?? 'planning')
+          setStageId(p.stage_id)
           setIsPublic(!!p.is_public)
           setProgramId(p.program_id)
           setMapShapes(p.map_shapes)
@@ -260,14 +273,14 @@ export default function ProjectForm() {
   /** The stage saves straight away, like the prototype's rail. */
   async function moveStage(next: string) {
     if (!id) return
-    const before = stage
-    setStage(next)
+    const before = stageId
+    setStageId(next)
     setStageBusy(true)
     setStageError(null)
-    const { error } = await supabase.from('projects').update({ stage: next }).eq('id', id)
+    const { error } = await supabase.from('projects').update({ stage_id: next }).eq('id', id)
     setStageBusy(false)
     if (error) {
-      setStage(before)
+      setStageId(before)
       setStageError(`Couldn't change the stage: ${error.message}`)
     }
   }
@@ -289,7 +302,17 @@ export default function ProjectForm() {
       <h1>{isNew ? 'New project' : name || 'Project'}</h1>
 
       {/* A new project gets the other tabs once it has been saved. */}
-      {!isNew && <StageBar stage={stage} busy={stageBusy} error={stageError} onChange={moveStage} />}
+      {!isNew && (
+        <StageBar
+          stageId={stageId}
+          list={stageLists.listFor(programId)}
+          programId={programId}
+          programName={stageLists.hasOwn(programId) ? programName : null}
+          busy={stageBusy}
+          error={stageError ?? stageLists.error}
+          onChange={moveStage}
+        />
+      )}
       {!isNew && <ProjectTabs active={tab} onChange={setTab} counts={{ map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined, notes: notesCount || undefined }} />}
 
       {tab === 'map' && id ? (
@@ -463,7 +486,17 @@ export default function ProjectForm() {
             <ProgramCard
               projectId={id ?? null}
               programId={programId}
-              onChange={setProgramId}
+              onChange={(next) => {
+                setProgramId(next)
+                // The database moves the project onto the new program's stages.
+                if (id)
+                  supabase
+                    .from('projects')
+                    .select('stage_id')
+                    .eq('id', id)
+                    .maybeSingle()
+                    .then(({ data }) => data && setStageId(data.stage_id as string))
+              }}
               onPrograms={setProgramCount}
               onPeopleChanged={() =>
                 id &&
