@@ -1,6 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { supabase } from '../../lib/supabase'
 import SourceForm from './SourceForm'
+import PeriodFilter, { inPeriod, periodLabel, usePeriod } from './PeriodFilter'
+import SpendingLog from './SpendingLog'
+import { exportSpending } from './exportSheet'
 import { BudgetBar, BudgetLegend, BudgetLine, SourceTag } from './parts'
 import { budgetStats, daysUntil, defaultBudget, isCurrent, money, moneyShort, niceDate, pct, useFunding } from './data'
 
@@ -10,6 +14,38 @@ export default function FundingList() {
   const [adding, setAdding] = useState(false)
   const [showRetired, setShowRetired] = useState(false)
   const navigate = useNavigate()
+  const [period, setPeriod] = usePeriod()
+  const [projectNames, setProjectNames] = useState<Map<string, string>>(new Map())
+
+  useEffect(() => {
+    supabase
+      .from('projects')
+      .select('id, name')
+      .then(({ data }) => setProjectNames(new Map((data ?? []).map((p) => [p.id as string, p.name as string]))))
+  }, [])
+
+  /** Spending in the chosen period, per source, plus how much of each source's budget is drawn to date. */
+  const inWindow = useMemo(() => {
+    if (!data) return null
+    const budgetSource = new Map(data.budgets.map((b) => [b.id, b.source_id]))
+    const items = data.spending.filter((x) => inPeriod(x.spent_on, period))
+    const total = items.reduce((a, x) => a + x.amount, 0)
+    const rows = data.sources
+      .map((src) => {
+        const mine = items.filter((x) => budgetSource.get(x.budget_id) === src.id)
+        const b = defaultBudget(data.budgets, src.id)
+        const st = b ? budgetStats(b, data.allocations, data.spending) : null
+        return {
+          src,
+          spent: mine.reduce((a, x) => a + x.amount, 0),
+          n: mine.length,
+          drawn: st && b ? pct(st.spent, b.amount) : null,
+          budgetLabel: b?.label,
+        }
+      })
+      .filter((r) => r.src.active || r.n > 0)
+    return { items, total, rows }
+  }, [data, period])
 
   const cards = useMemo(() => {
     if (!data) return []
@@ -153,6 +189,60 @@ export default function FundingList() {
             })}
           </div>
           {visible.length > 0 && <BudgetLegend color="var(--muted)" />}
+
+          {inWindow && (
+            <section className="card mt-card fund-period-card" aria-label="Spending in a period">
+              <div className="mt-head">
+                <h2 className="card-title">Spending by period</h2>
+                <button
+                  type="button"
+                  onClick={() => exportSpending(data, period, projectNames)}
+                  disabled={inWindow.items.length === 0}
+                  title="Line items, totals by source and by project, as an Excel file"
+                >
+                  ⤓ Export spreadsheet
+                </button>
+              </div>
+              <PeriodFilter period={period} onChange={setPeriod} dates={data.spending.map((x) => x.spent_on)} />
+              <div className="table-scroll">
+                <table className="list co-table fund-table">
+                  <thead>
+                    <tr>
+                      <th>Source</th>
+                      <th className="num">Expended in {periodLabel(period).toLowerCase() === 'all time' ? 'all time' : periodLabel(period)}</th>
+                      <th className="num">Share</th>
+                      <th className="num">Budget drawn to date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inWindow.rows.map((r) => (
+                      <tr key={r.src.id}>
+                        <td>
+                          <Link to={`/funding/${r.src.id}${period ? `?from=${period.from}&to=${period.to}` : ''}`} className="plain-link">
+                            <SourceTag source={r.src} />
+                          </Link>
+                          <div className="muted small">{r.src.name}</div>
+                        </td>
+                        <td className="num mono">{money(r.spent)}</td>
+                        <td className="num mono">{inWindow.total ? `${pct(r.spent, inWindow.total)}%` : '—'}</td>
+                        <td className="num mono">
+                          {r.drawn == null ? '—' : `${r.drawn}%`}
+                          {r.budgetLabel && <div className="muted small">{r.budgetLabel}</div>}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="fund-total">
+                      <td>Total</td>
+                      <td className="num mono">{money(inWindow.total)}</td>
+                      <td className="num mono">{inWindow.total ? '100%' : ''}</td>
+                      <td />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <SpendingLog items={inWindow.items} data={data} projectNames={projectNames} showSource />
+            </section>
+          )}
           {retired > 0 && (
             <button type="button" className="link-button small" onClick={() => setShowRetired(!showRetired)}>
               {showRetired ? 'Hide' : 'Show'} {retired} retired {retired === 1 ? 'source' : 'sources'}

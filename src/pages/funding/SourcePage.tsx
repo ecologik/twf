@@ -3,6 +3,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { useStages } from '../../lib/stages'
 import SourceForm from './SourceForm'
+import PeriodFilter, { inPeriod, periodLabel, usePeriod } from './PeriodFilter'
+import SpendingLog from './SpendingLog'
+import { exportSpending } from './exportSheet'
 import { BudgetBar, BudgetLegend, BudgetLine } from './parts'
 import {
   BUDGET_COLUMNS,
@@ -117,7 +120,7 @@ export default function SourcePage() {
   const [params, setParams] = useSearchParams()
   const [editing, setEditing] = useState(false)
   const [budgetForm, setBudgetForm] = useState<'new' | 'edit' | null>(null)
-  const [filter, setFilter] = useState<'all' | 'projects' | 'other'>('all')
+  const [period, setPeriod] = usePeriod()
   // Spend-down form
   const [spentOn, setSpentOn] = useState(todayIso())
   const [amount, setAmount] = useState('')
@@ -141,7 +144,16 @@ export default function SourcePage() {
   const budget = budgets.find((b) => b.id === picked) ?? (data && id ? defaultBudget(data.budgets, id) : null)
   const stats = budget && data ? budgetStats(budget, data.allocations, data.spending) : null
   const spending = (data?.spending ?? []).filter((s) => budget && s.budget_id === budget.id)
-  const shown = spending.filter((s) => (filter === 'all' ? true : filter === 'projects' ? !!s.project_id : !s.project_id))
+  const budgetIds = new Set(budgets.map((b) => b.id))
+  const sourceSpending = (data?.spending ?? []).filter((x) => budgetIds.has(x.budget_id))
+  const periodItems = sourceSpending.filter((x) => inPeriod(x.spent_on, period))
+  const periodTotal = periodItems.reduce((a, x) => a + x.amount, 0)
+  const periodOnProjects = periodItems.filter((x) => x.project_id).reduce((a, x) => a + x.amount, 0)
+  const periodBudgets = budgets
+    .filter((b) => periodItems.some((x) => x.budget_id === b.id))
+    .map((b) => b.label)
+    .join(', ')
+  const projectNames = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects])
   const otherCount = spending.filter((s) => !s.project_id).length
 
   /** Next budget suggestion: the year after the newest one, or this year. */
@@ -160,7 +172,15 @@ export default function SourcePage() {
       </p>
     )
 
-  const pickBudget = (b: string) => setParams({ budget: b }, { replace: true })
+  const pickBudget = (b: string) =>
+    setParams(
+      (prev) => {
+        const n = new URLSearchParams(prev)
+        n.set('budget', b)
+        return n
+      },
+      { replace: true },
+    )
 
   async function deleteBudget() {
     if (!budget || !stats) return
@@ -170,7 +190,11 @@ export default function SourcePage() {
     const { error } = await supabase.from('funding_budgets').delete().eq('id', budget.id)
     if (error) return setError(error.message)
     setBudgetForm(null)
-    setParams({}, { replace: true })
+    setParams((prev) => {
+      const n = new URLSearchParams(prev)
+      n.delete('budget')
+      return n
+    }, { replace: true })
     reload()
   }
 
@@ -357,6 +381,7 @@ export default function SourcePage() {
                       <th className="num">Allocated</th>
                       <th className="num">Spent</th>
                       <th className="num">Left on project</th>
+                      {period && <th className="num">Spent in {periodLabel(period)}</th>}
                       <th />
                     </tr>
                   </thead>
@@ -382,6 +407,11 @@ export default function SourcePage() {
                           <td className={`num mono${over ? ' fund-over' : ''}`}>
                             {over ? `${money(l.spent - l.allocated)} over` : money(l.allocated - l.spent)}
                           </td>
+                          {period && (
+                            <td className="num mono">
+                              {money(periodItems.filter((x) => x.project_id === l.projectId).reduce((a, x) => a + x.amount, 0))}
+                            </td>
+                          )}
                           <td>
                             <span className={`meter${over ? ' warn' : ''}`}>
                               <i style={{ width: `${Math.min(100, pct(l.spent, l.allocated || l.spent))}%` }} />
@@ -396,6 +426,7 @@ export default function SourcePage() {
                       <td className="num mono">{money(stats.lines.reduce((a, l) => a + l.allocated, 0))}</td>
                       <td className="num mono">{money(stats.lines.reduce((a, l) => a + l.spent, 0))}</td>
                       <td />
+                      {period && <td className="num mono">{money(periodOnProjects)}</td>}
                       <td />
                     </tr>
                   </tbody>
@@ -433,59 +464,40 @@ export default function SourcePage() {
               <p className="warn-text small">That's more than the {money(stats.remaining)} left in this budget.</p>
             )}
 
-            <div className="mt-head fund-log-head">
-              <h3 className="card-title">Spending from {budget.label}</h3>
-              <div className="pill-row" role="group" aria-label="Show">
-                {(
-                  [
-                    ['all', 'All'],
-                    ['projects', 'On projects'],
-                    ['other', 'Not on a project'],
-                  ] as const
-                ).map(([k, l]) => (
-                  <button key={k} className={`pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                    {l}
-                  </button>
-                ))}
+          </section>
+
+          <section className="card mt-card fund-period-card" aria-label="Spending by period">
+            <div className="mt-head">
+              <h2 className="card-title">{source.code} spending by period</h2>
+              <button
+                type="button"
+                onClick={() => exportSpending(data, period, projectNames, [source.id], `TWF ${source.code}`)}
+                disabled={periodItems.length === 0}
+                title="Line items and totals by project, as an Excel file"
+              >
+                ⤓ Export spreadsheet
+              </button>
+            </div>
+            <PeriodFilter period={period} onChange={setPeriod} dates={sourceSpending.map((x) => x.spent_on)} />
+            <div className="fund-stats">
+              <div>
+                <span className="mt-stat-label">Expended in {periodLabel(period)}</span>
+                <span className="mt-stat-value">{money(periodTotal)}</span>
+              </div>
+              <div>
+                <span className="mt-stat-label">On projects</span>
+                <span className="mt-stat-value">{money(periodOnProjects)}</span>
+              </div>
+              <div>
+                <span className="mt-stat-label">Not on a project</span>
+                <span className="mt-stat-value">{money(periodTotal - periodOnProjects)}</span>
+              </div>
+              <div>
+                <span className="mt-stat-label">Budgets</span>
+                <span className="mt-stat-value small-value">{periodBudgets || '—'}</span>
               </div>
             </div>
-            {shown.length === 0 ? (
-              <p className="muted small">Nothing spent yet.</p>
-            ) : (
-              <ul className="fund-log">
-                {shown.map((s) => {
-                  const p = s.project_id ? projectById.get(s.project_id) : null
-                  return (
-                    <li key={s.id}>
-                      <span className="fund-log-date mono small">{niceDate(s.spent_on)}</span>
-                      <span className="fund-log-what">
-                        {s.project_id ? (
-                          <Link to={`/projects/${s.project_id}?tab=funding`}>{p?.name ?? 'Project'}</Link>
-                        ) : (
-                          <span className="fund-offproject">Not on a project</span>
-                        )}
-                        {s.description && <span className="small"> · {s.description}</span>}
-                        {s.author_name && <span className="muted small"> · {s.author_name}</span>}
-                      </span>
-                      <span className="mono fund-log-amount">{money(s.amount)}</span>
-                      {!s.project_id ? (
-                        <button
-                          type="button"
-                          className="icon-button small-x"
-                          title="Remove this spend-down"
-                          aria-label="Remove this spend-down"
-                          onClick={() => removeSpend(s.id, s.description ?? money(s.amount))}
-                        >
-                          ×
-                        </button>
-                      ) : (
-                        <span className="icon-btn-space" />
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
+            <SpendingLog items={periodItems} data={data} projectNames={projectNames} onRemove={(x) => removeSpend(x.id, x.description ?? money(x.amount))} />
           </section>
         </>
       )}
