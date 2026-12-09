@@ -4,6 +4,7 @@ import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
 import { ROLES, roleName, type ProjectPerson } from './links'
 import PersonPanel from './PersonPanel'
+import RecentActivity from './RecentActivity'
 import { PersonFlags } from './flags'
 import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
 import { Avatar, usePhotoUrls } from './photos'
@@ -38,6 +39,7 @@ export default function PeopleList() {
   const [error, setError] = useState<string | null>(null)
   const [type, setType] = useState<RecordType | ''>('') // '' = all
   const [search, setSearch] = useState('')
+  const [activityTick, setActivityTick] = useState(0)
   const [companies, setCompanies] = useState<Company[]>([])
   const [links, setLinks] = useState<Pick<ProjectPerson, 'project_id' | 'person_id' | 'role'>[]>([])
   // The side panel: a person's id, 'new', or closed. Kept in ?person= so a project page can link here.
@@ -134,6 +136,8 @@ export default function PeopleList() {
 
       {error && <p className="error">{error}</p>}
       {people === null && !error && <p className="muted">Loading…</p>}
+
+      {people && <RecentActivity refresh={activityTick} onOpen={setOpen} />}
 
       {unmatched.length > 0 && (
         <div className="card unmatched-card">
@@ -305,6 +309,7 @@ export default function PeopleList() {
           companies={companies}
           onClose={() => setOpen(null)}
           onSaved={saved}
+          onActivityChange={() => setActivityTick((n) => n + 1)}
           onPhotoChange={(personId, path) =>
             setPeople((prev) => (prev ?? []).map((x) => (x.id === personId ? { ...x, photo_path: path } : x)))
           }
