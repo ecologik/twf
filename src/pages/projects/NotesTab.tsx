@@ -24,6 +24,7 @@ type Taggable = {
   id: string
   name: string
   email: string | null
+  personal_email: string | null
   photo_path: string | null
   deceased: boolean
   no_communication: boolean
@@ -62,14 +63,15 @@ export default function NotesTab({ projectId, onCount }: { projectId: string; on
         if (rows.some((n) => n.project_note_tags.length)) markTagsSeen(rows.map((n) => n.id))
       })
     Promise.all([
-      supabase.from('project_people').select('person_id, role, people(id, name, email, photo_path, record_type, deceased, no_communication)').eq('project_id', projectId),
-      supabase.from('people').select('id, name, email, photo_path, record_type, deceased, no_communication').eq('record_type', 'staff'),
+      supabase.from('project_people').select('person_id, role, people(id, name, email, personal_email, photo_path, record_type, deceased, no_communication)').eq('project_id', projectId),
+      supabase.from('people').select('id, name, email, personal_email, photo_path, record_type, deceased, no_communication').eq('record_type', 'staff'),
     ]).then(([links, staff]) => {
       const map = new Map<string, Taggable>()
       type P = {
         id: string
         name: string
         email: string | null
+        personal_email: string | null
         photo_path: string | null
         record_type: string
         deceased: boolean
@@ -369,7 +371,7 @@ function Composer({
                   ) : t.no_communication ? (
                     <span className="muted small tag-noemail">no communication</span>
                   ) : (
-                    !t.email && <span className="muted small tag-noemail">no email</span>
+                    !t.email && !t.personal_email && <span className="muted small tag-noemail">no email</span>
                   )}
                 </button>
               ))

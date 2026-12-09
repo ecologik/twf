@@ -130,7 +130,7 @@ export default function PersonPanel({
   }, [browsing, onClose])
 
   const set = <K extends keyof PersonDraft>(k: K, v: PersonDraft[K]) => setDraft((d) => ({ ...d, [k]: v }))
-  const text = (k: 'name' | 'title' | 'organization' | 'email' | 'phone' | 'street' | 'city' | 'state' | 'zip') => ({
+  const text = (k: 'name' | 'title' | 'organization' | 'email' | 'personal_email' | 'phone' | 'other_phone' | 'street' | 'city' | 'state' | 'zip') => ({
     value: draft[k] ?? '',
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(k, e.target.value),
   })
@@ -155,7 +155,9 @@ export default function PersonPanel({
       // A partner's organization follows their program's name.
       organization: company ? company.name : program ? program.name : blank(draft.organization ?? ''),
       email: blank(draft.email ?? ''),
+      personal_email: blank(draft.personal_email ?? ''),
       phone: blank(draft.phone ?? ''),
+      other_phone: blank(draft.other_phone ?? ''),
       street: blank(draft.street ?? ''),
       city: blank(draft.city ?? ''),
       state: blank(draft.state ?? '')?.toUpperCase() ?? null,
@@ -370,12 +372,20 @@ export default function PersonPanel({
                   </p>
                 )}
                 <label>
-                  Email
+                  Mobile phone
+                  <input type="tel" {...text('phone')} />
+                </label>
+                <label>
+                  Other phone
+                  <input type="tel" {...text('other_phone')} />
+                </label>
+                <label>
+                  Work email
                   <input type="email" {...text('email')} />
                 </label>
                 <label>
-                  Phone
-                  <input type="tel" {...text('phone')} />
+                  Personal email
+                  <input type="email" {...text('personal_email')} />
                 </label>
                 <div className="person-checks span-all">
                   <label className="check">

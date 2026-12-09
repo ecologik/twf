@@ -196,11 +196,16 @@ export default function PeopleTab({ projectId, onCount }: { projectId: string; o
                       {last && <span className="muted"> · only one here</span>}
                     </span>
                   )}
-                  {p && (p.email || p.phone) && (
+                  {p && (p.email || p.personal_email || p.phone || p.other_phone) && (
                     <span className="small">
-                      {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}
-                      {p.email && p.phone && <span className="muted"> · </span>}
-                      {p.phone && <span className="muted">{p.phone}</span>}
+                      {[
+                        p.email && <a key="we" href={`mailto:${p.email}`}>{p.email}</a>,
+                        p.personal_email && <a key="pe" href={`mailto:${p.personal_email}`}>{p.personal_email}</a>,
+                        p.phone && <span key="m" className="muted">{p.phone} (mobile)</span>,
+                        p.other_phone && <span key="o" className="muted">{p.other_phone} (other)</span>,
+                      ]
+                        .filter(Boolean)
+                        .flatMap((el, i) => (i ? [<span key={`s${i}`} className="muted"> · </span>, el] : [el]))}
                     </span>
                   )}
                   {l.program_id && programNames.has(l.program_id) && g?.kind !== 'partner' && (
