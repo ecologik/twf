@@ -1,8 +1,10 @@
-export type TabKey = 'overview' | 'milestones' | 'load' | 'map' | 'funding' | 'people' | 'notes'
+export type TabKey = 'overview' | 'monitoring' | 'milestones' | 'load' | 'map' | 'funding' | 'people' | 'notes'
 
 /** The tabs on a project's page, in order. `blurb` shows until the tab is built. */
 export const PROJECT_TABS: { key: TabKey; label: string; blurb: string }[] = [
   { key: 'overview', label: 'Overview', blurb: '' },
+  // Only on projects at a monitoring stage (or that already have maintenance tasks).
+  { key: 'monitoring', label: 'Monitoring', blurb: '' },
   { key: 'milestones', label: 'Milestones', blurb: 'Milestones with owners and due dates, from planning to close-out.' },
   { key: 'load', label: 'Load model', blurb: "Load-reduction estimates for this project's practices." },
   { key: 'map', label: 'Map', blurb: '' },
@@ -19,20 +21,22 @@ export default function ProjectTabs({
   active,
   onChange,
   counts = {},
+  hide = [],
 }: {
   active: TabKey
   onChange: (t: TabKey) => void
   counts?: Partial<Record<TabKey, number>>
+  hide?: TabKey[]
 }) {
   return (
     <div className="tabs" role="tablist" aria-label="Project sections">
-      {PROJECT_TABS.map((t) => (
+      {PROJECT_TABS.filter((t) => !hide.includes(t.key)).map((t) => (
         <button
           key={t.key}
           type="button"
           role="tab"
           aria-selected={active === t.key}
-          className={active === t.key ? 'tab active' : 'tab'}
+          className={`${active === t.key ? 'tab active' : 'tab'}${t.key === 'monitoring' ? ' tab-monitoring' : ''}`}
           onClick={() => onChange(t.key)}
         >
           {t.label}

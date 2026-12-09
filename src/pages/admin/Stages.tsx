@@ -5,7 +5,7 @@ import { useStages, type Stage } from '../../lib/stages'
 
 type ProgramName = { id: string; name: string }
 type ProjectStageRow = { id: string; program_id: string | null; stage_id: string }
-type Draft = { name: string; is_closed: boolean }
+type Draft = { name: string; is_closed: boolean; is_monitoring: boolean }
 
 /** Turns a database error into something staff can act on. */
 function friendly(message: string) {
@@ -56,7 +56,7 @@ export default function Stages() {
   const defaults = stageLists.listFor(null)
 
   useEffect(() => {
-    setDrafts(Object.fromEntries(list.map((s) => [s.id, { name: s.name, is_closed: s.is_closed }])))
+    setDrafts(Object.fromEntries(list.map((s) => [s.id, { name: s.name, is_closed: s.is_closed, is_monitoring: s.is_monitoring }])))
   }, [list])
 
   const countOn = (stageId: string) => projects.filter((p) => p.stage_id === stageId).length
@@ -75,12 +75,15 @@ export default function Stages() {
   }
 
   const changed = (s: Stage) =>
-    drafts[s.id] && (drafts[s.id].name.trim() !== s.name || drafts[s.id].is_closed !== s.is_closed)
+    drafts[s.id] &&
+    (drafts[s.id].name.trim() !== s.name ||
+      drafts[s.id].is_closed !== s.is_closed ||
+      drafts[s.id].is_monitoring !== s.is_monitoring)
 
   function save(s: Stage) {
     const d = drafts[s.id]
     if (!d.name.trim()) return setError('A stage needs a name.')
-    run(() => supabase.from('stages').update({ name: d.name.trim(), is_closed: d.is_closed }).eq('id', s.id))
+    run(() => supabase.from('stages').update({ name: d.name.trim(), is_closed: d.is_closed || d.is_monitoring, is_monitoring: d.is_monitoring }).eq('id', s.id))
   }
 
   /** Swaps a stage with its neighbour, then renumbers the list 10, 20, 30… */
@@ -127,7 +130,7 @@ export default function Stages() {
     if (!programId) return
     run(() =>
       supabase.from('stages').insert(
-        defaults.map((s) => ({ program_id: programId, name: s.name, sort_order: s.sort_order, is_closed: s.is_closed })),
+        defaults.map((s) => ({ program_id: programId, name: s.name, sort_order: s.sort_order, is_closed: s.is_closed, is_monitoring: s.is_monitoring })),
       ),
     )
   }
@@ -209,7 +212,11 @@ export default function Stages() {
                 {defaults.map((s) => (
                   <li key={s.id}>
                     {s.name}
-                    {s.is_closed && <span className="muted small"> · closed out</span>}
+                    {s.is_monitoring ? (
+                      <span className="muted small"> · monitoring (closed out)</span>
+                    ) : (
+                      s.is_closed && <span className="muted small"> · closed out</span>
+                    )}
                   </li>
                 ))}
               </ol>
@@ -229,7 +236,9 @@ export default function Stages() {
                   ? `Projects in ${program?.name ?? 'this program'} move through these stages, in this order.`
                   : 'Used by projects with no program and by programs that have no stages of their own.'}{' '}
                 Tick “Closed out” on the stage(s) where a project is finished: closed-out projects aren't counted as
-                active, and people added to a program aren't put on them.
+                active, and people added to a program aren't put on them. Tick “Monitoring” on a stage after close-out
+                where a finished project still needs upkeep: it counts as closed out too, and those projects get a
+                Monitoring tab for recurring site visits and maintenance tasks.
               </p>
               <table className="list stage-table">
                 <thead>
@@ -237,6 +246,7 @@ export default function Stages() {
                     <th>Step</th>
                     <th>Name</th>
                     <th>Closed out</th>
+                    <th>Monitoring</th>
                     <th className="num">Projects</th>
                     <th />
                   </tr>
@@ -256,11 +266,30 @@ export default function Stages() {
                       <td>
                         <input
                           type="checkbox"
-                          checked={drafts[s.id]?.is_closed ?? s.is_closed}
+                          checked={(drafts[s.id]?.is_closed ?? s.is_closed) || (drafts[s.id]?.is_monitoring ?? s.is_monitoring)}
+                          disabled={drafts[s.id]?.is_monitoring ?? s.is_monitoring}
                           onChange={(e) =>
                             setDrafts({ ...drafts, [s.id]: { ...drafts[s.id], is_closed: e.target.checked } })
                           }
                           aria-label={`${s.name} counts as closed out`}
+                          title={(drafts[s.id]?.is_monitoring ?? s.is_monitoring) ? 'Monitoring stages always count as closed out' : undefined}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={drafts[s.id]?.is_monitoring ?? s.is_monitoring}
+                          onChange={(e) =>
+                            setDrafts({
+                              ...drafts,
+                              [s.id]: {
+                                ...drafts[s.id],
+                                is_monitoring: e.target.checked,
+                                is_closed: e.target.checked || drafts[s.id].is_closed,
+                              },
+                            })
+                          }
+                          aria-label={`${s.name} is a monitoring stage`}
                         />
                       </td>
                       <td className="num">{countOn(s.id)}</td>
@@ -302,7 +331,7 @@ export default function Stages() {
                   ))}
                   <tr>
                     <td className="muted">{list.length + 1}</td>
-                    <td colSpan={3}>
+                    <td colSpan={4}>
                       <input
                         value={adding}
                         onChange={(e) => setAdding(e.target.value)}

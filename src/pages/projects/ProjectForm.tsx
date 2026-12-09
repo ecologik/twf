@@ -12,6 +12,7 @@ import MapTab from './MapTab'
 import LoadModelTab from './LoadModelTab'
 import PeopleTab from './PeopleTab'
 import NotesTab from './NotesTab'
+import MonitoringTab from './MonitoringTab'
 import PublicImages from './PublicImages'
 import ProgramCard from './ProgramCard'
 import type { FeatureCollection } from 'geojson'
@@ -55,6 +56,8 @@ export default function ProjectForm() {
   const [loadCount, setLoadCount] = useState<number | null>(null)
   const [peopleCount, setPeopleCount] = useState<number | null>(null)
   const [notesCount, setNotesCount] = useState<number | null>(null)
+  // Active maintenance tasks (null until counted).
+  const [maintCount, setMaintCount] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
@@ -86,6 +89,16 @@ export default function ProjectForm() {
   const tabParam = params.get('tab')
   const tab: TabKey = PROJECT_TABS.some((t) => t.key === tabParam) ? (tabParam as TabKey) : 'overview'
   const setTab = (t: TabKey) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })
+
+  useEffect(() => {
+    if (isNew) return
+    supabase
+      .from('maintenance_tasks')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', id)
+      .eq('active', true)
+      .then(({ count }) => setMaintCount(count ?? 0))
+  }, [id, isNew])
 
   useEffect(() => {
     if (isNew) return
@@ -296,6 +309,10 @@ export default function ProjectForm() {
 
   if (!loaded) return <p className="muted">Loading…</p>
 
+  // The Monitoring tab: projects at a monitoring stage, or that already have tasks.
+  const inMonitoring = stageLists.isMonitoring(stageId)
+  const showMonitoring = inMonitoring || (maintCount ?? 0) > 0
+
   return (
     <>
       <p className="small"><Link to="/projects">← All projects</Link></p>
@@ -313,9 +330,20 @@ export default function ProjectForm() {
           onChange={moveStage}
         />
       )}
-      {!isNew && <ProjectTabs active={tab} onChange={setTab} counts={{ map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined, notes: notesCount || undefined }} />}
+      {!isNew && inMonitoring && maintCount === 0 && tab !== 'monitoring' && (
+        <p className="mt-banner small">
+          {savedName || name} is in {stageLists.name(stageId)}: it counts as closed out, and its upkeep is tracked on the{' '}
+          <button type="button" className="link-button" onClick={() => setTab('monitoring')}>
+            Monitoring tab
+          </button>
+          . Add its site visits and maintenance tasks there.
+        </p>
+      )}
+      {!isNew && <ProjectTabs active={tab} onChange={setTab} hide={showMonitoring ? [] : ['monitoring']} counts={{ monitoring: maintCount || undefined, map: mapShapes?.features.length || undefined, load: loadCount || undefined, people: peopleCount || undefined, notes: notesCount || undefined }} />}
 
-      {tab === 'map' && id ? (
+      {tab === 'monitoring' && id && showMonitoring ? (
+        <MonitoringTab projectId={id} stageName={stageLists.name(stageId)} inMonitoring={inMonitoring} onCount={setMaintCount} />
+      ) : tab === 'map' && id ? (
         <MapTab
           projectId={id}
           projectName={savedName || name}
@@ -331,7 +359,7 @@ export default function ProjectForm() {
         <PeopleTab projectId={id} onCount={setPeopleCount} />
       ) : tab === 'notes' && id ? (
         <NotesTab projectId={id} onCount={setNotesCount} />
-      ) : tab !== 'overview' ? (
+      ) : tab !== 'overview' && tab !== 'monitoring' ? (
         <TabPlaceholder tab={tab} />
       ) : (
         <form className="project-overview" onSubmit={save}>

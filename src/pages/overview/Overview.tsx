@@ -6,6 +6,10 @@ import { supabase } from '../../lib/supabase'
 import { hucLabel } from '../../map/huc'
 import { useStages } from '../../lib/stages'
 import { PROJECT_COLUMNS, type Project } from '../projects/types'
+import { REMIND_DAYS, daysUntil, dueState, dueText, money, niceDate, yearlyUpkeep, type MaintenanceTask } from '../projects/maintenance'
+
+/** How far ahead the Maintenance due card looks. */
+const DUE_WINDOW_DAYS = 60
 
 type Load = {
   id: string
@@ -127,6 +131,7 @@ function HBars({ rows, fmt, empty }: {
 export default function Overview() {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [loads, setLoads] = useState<Load[]>([])
+  const [tasks, setTasks] = useState<MaintenanceTask[]>([])
   const [error, setError] = useState<string | null>(null)
   const [metric, setMetric] = useState<Metric>('sed')
   const { types } = usePracticeTypes()
@@ -148,6 +153,13 @@ export default function Overview() {
         if (error) setError(error.message)
         else setLoads((data ?? []) as Load[])
       })
+    // Missing table (migration not run yet) just leaves the card empty.
+    supabase
+      .from('maintenance_tasks')
+      .select('id, project_id, title, every_months, next_due, est_cost, active, owner_id, owner:people(name)')
+      .eq('active', true)
+      .order('next_due')
+      .then(({ data }) => setTasks((data ?? []) as unknown as MaintenanceTask[]))
   }, [])
 
   const list = useMemo(() => projects ?? [], [projects])
@@ -271,6 +283,15 @@ export default function Overview() {
     const noType = list.filter((p) => !withType.has(p.id))
     const one = (ps: Project[]) => (ps.length === 1 ? `/projects/${ps[0].id}` : '/projects')
     const names = (ps: Project[]) => ps.slice(0, 3).map((p) => p.name).join(', ') + (ps.length > 3 ? ` and ${ps.length - 3} more` : '')
+    const withTasks = new Set(tasks.map((t) => t.project_id))
+    const noTasks = list.filter((p) => stageLists.isMonitoring(p.stage_id) && !withTasks.has(p.id))
+    if (noTasks.length)
+      items.push({
+        key: 'maint',
+        title: `${noTasks.length} ${noTasks.length === 1 ? 'project' : 'projects'} in monitoring with no maintenance tasks`,
+        detail: `Add site visits on the Monitoring tab. ${names(noTasks)}`,
+        to: noTasks.length === 1 ? `/projects/${noTasks[0].id}?tab=monitoring` : '/projects',
+      })
     if (noPin.length)
       items.push({ key: 'pin', title: `${noPin.length} ${noPin.length === 1 ? 'project has' : 'projects have'} no map pin`, detail: names(noPin), to: one(noPin) })
     if (noHuc.length)
@@ -282,7 +303,7 @@ export default function Overview() {
     if (stats.untaggedLoads)
       items.push({ key: 'load', title: `${stats.untaggedLoads} load model ${stats.untaggedLoads === 1 ? 'entry has' : 'entries have'} no map practice type`, detail: 'Pick one on the project\'s Load model tab.', to: '/projects' })
     return items
-  }, [list, loads, stats.untaggedShapes, stats.untaggedLoads])
+  }, [list, loads, tasks, stageLists, stats.untaggedShapes, stats.untaggedLoads])
 
   /** Newest changes: projects added or edited, load model imports (grouped per project and day). */
   const activity = useMemo(() => {
@@ -310,6 +331,11 @@ export default function Overview() {
       })
     return items.sort((a, b) => (a.when < b.when ? 1 : -1)).slice(0, 8)
   }, [list, loads, byId])
+
+  /** Maintenance tasks overdue or due within DUE_WINDOW_DAYS, soonest first. */
+  const due = useMemo(() => tasks.filter((t) => daysUntil(t.next_due) <= DUE_WINDOW_DAYS), [tasks])
+  const upkeep = yearlyUpkeep(tasks)
+  const overdue = due.filter((t) => dueState(t) === 'overdue').length
 
   const m = METRICS[metric]
   const loadRows = stats.typeRows
@@ -483,6 +509,45 @@ export default function Overview() {
           />
           <p className="ov-note">Each program can have its own stages (same-named stages count together here); change a project's stage on its page.</p>
         </div>
+      </section>
+
+      <section className="card ov-card" aria-label="Maintenance due">
+        <div className="ov-card-head">
+          <h2>Maintenance due</h2>
+          <span className="muted small">
+            next {DUE_WINDOW_DAYS} days{overdue ? ` · ${overdue} overdue` : ''} · {tasks.length} active{' '}
+            {tasks.length === 1 ? 'task' : 'tasks'}
+            {upkeep ? ` · ${money(Math.round(upkeep), false)}/yr upkeep` : ''}
+          </span>
+        </div>
+        {due.length === 0 ? (
+          <div className="ov-empty">
+            {tasks.length
+              ? `Nothing due in the next ${DUE_WINDOW_DAYS} days. The next one is ${tasks[0].title} on ${niceDate(tasks[0].next_due)}.`
+              : 'No maintenance tasks yet. Projects at a Monitoring stage get a Monitoring tab to schedule site visits and upkeep.'}
+          </div>
+        ) : (
+          <ul className="ov-rows">
+            {due.slice(0, 10).map((t) => (
+              <li key={t.id}>
+                <Link to={`/projects/${t.project_id}?tab=monitoring`}>
+                  <span className="ov-row-title">{t.title}</span>
+                  <span className="ov-row-detail">
+                    {byId.get(t.project_id)?.name ?? 'Project'} · {t.owner?.name ?? 'no owner'}
+                    {t.est_cost != null && ` · ${money(t.est_cost)}`}
+                  </span>
+                </Link>
+                <span className={`ov-due ${dueState(t)}`} title={niceDate(t.next_due)}>
+                  {dueText(t)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="ov-note">
+          From each project's Monitoring tab. Owners are emailed {REMIND_DAYS} days before a task is due.
+          {due.length > 10 && ` Showing the first 10 of ${due.length}.`}
+        </p>
       </section>
 
       <section className="ov-grid ov-two" aria-label="Lists">
