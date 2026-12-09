@@ -7,9 +7,12 @@ import { CONTRACTOR_COLUMNS, normalize, type Contractor } from './types'
 export type CompanyPerson = { id: string; name: string; title: string | null; contractor_id: string | null; photo_path: string | null }
 
 /** A project a company is on (through one of its people in the Contractor role). */
-export type BookProject = { id: string; name: string; stage: string; via: string[] }
+export type BookProject = { id: string; name: string; stage: ProjectStage; via: string[] }
 
-type ProjectRow = { id: string; name: string; stage: string; map_shapes: { features?: { properties?: { practice?: unknown } }[] } | null }
+/** A project's stage (embedded from public.stages). */
+export type ProjectStage = { name: string; is_closed: boolean } | null
+
+type ProjectRow = { id: string; name: string; stage: ProjectStage; map_shapes: { features?: { properties?: { practice?: unknown } }[] } | null }
 
 /**
  * Everything the Contractors page shows: the companies, the contractor people,
@@ -48,9 +51,9 @@ export function useContractorData() {
       .then(({ data }) => setLinks(data ?? []))
     supabase
       .from('projects')
-      .select('id, name, stage, map_shapes')
+      .select('id, name, map_shapes, stage:stages(name, is_closed)')
       .order('name')
-      .then(({ data }) => setProjects((data ?? []) as ProjectRow[]))
+      .then(({ data }) => setProjects((data ?? []) as unknown as ProjectRow[]))
     supabase
       .from('load_model_entries')
       .select('project_id, practice_type')
@@ -99,7 +102,7 @@ export function useContractorData() {
     return {
       peopleOf: (id: string) => peopleOf.get(id) ?? [],
       bookOf: (id: string) => book.get(id) ?? [],
-      activeOf: (id: string) => (book.get(id) ?? []).filter((b) => b.stage !== 'closed').length,
+      activeOf: (id: string) => (book.get(id) ?? []).filter((b) => !b.stage?.is_closed).length,
       practicesOf,
       unmatched: people.filter((p) => !p.contractor_id),
     }

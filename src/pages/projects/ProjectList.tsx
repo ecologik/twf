@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { latLngBounds } from 'leaflet'
 import { MapContainer, Marker, Popup } from 'react-leaflet'
@@ -9,7 +9,7 @@ import HucFilter from '../../map/HucFilter'
 import { hucLabel, lookupHuc, matchesHuc } from '../../map/huc'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../../map/leaflet'
 import { StageCell } from './StageBar'
-import { STAGES } from './stages'
+import { useStages } from '../../lib/stages'
 import { PROJECT_COLUMNS, type Project } from './types'
 import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
 
@@ -50,7 +50,8 @@ export default function ProjectList() {
   const { types } = usePracticeTypes()
   const [loadTypes, setLoadTypes] = useState<{ project_id: string; practice_type: string | null }[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set()) // practice type pills; empty = all
-  const [stages, setStages] = useState<Set<string>>(new Set()) // stage pills; empty = all
+  const [stages, setStages] = useState<Set<string>>(new Set()) // stage pills (lower-case names); empty = all
+  const stageLists = useStages()
   const [showMap, setShowMap] = useState(false)
   const [programNames, setProgramNames] = useState<Map<string, string>>(new Map())
   const cols = useListColumns('projects', LIST_COLUMNS)
@@ -108,11 +109,26 @@ export default function ProjectList() {
   }, [inWatershed, typesOf, types])
   const typeName = useMemo(() => new Map(types.map((t) => [t.id, t])), [types])
 
-  const stagePills = useMemo(
-    () =>
-      STAGES.map((st) => ({ ...st, n: inWatershed.filter((p) => p.stage === st.id).length })).filter((st) => st.n > 0),
-    [inWatershed],
-  )
+  /**
+   * Programs can have their own stages, so a pill is a stage name: same-named
+   * stages from different lists count together. Pills follow each name's
+   * earliest step.
+   */
+  const stageKey = useCallback((p: Project) => stageLists.name(p.stage_id).trim().toLowerCase(), [stageLists])
+  const stagePills = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; n: number; step: number }>()
+    for (const p of inWatershed) {
+      const st = stageLists.byId.get(p.stage_id)
+      if (!st) continue
+      const key = stageKey(p)
+      const step = stageLists.listFor(p.program_id).indexOf(st)
+      const pill = m.get(key) ?? { id: key, name: st.name, n: 0, step }
+      pill.n++
+      pill.step = Math.min(pill.step, step)
+      m.set(key, pill)
+    }
+    return [...m.values()].sort((a, b) => a.step - b.step || a.name.localeCompare(b.name))
+  }, [inWatershed, stageLists, stageKey])
 
   const toggle = (set: Set<string>, key: string) => {
     const next = new Set(set)
@@ -125,12 +141,12 @@ export default function ProjectList() {
   const shown = useMemo(
     () =>
       inWatershed.filter((p) => {
-        if (stages.size && !stages.has(p.stage)) return false
+        if (stages.size && !stages.has(stageKey(p))) return false
         if (!picked.size) return true
         const ts = typesOf(p.id)
         return ts.length ? ts.some((t) => picked.has(t)) : picked.has(NONE)
       }),
-    [inWatershed, picked, stages, typesOf],
+    [inWatershed, picked, stages, typesOf, stageKey],
   )
   const pinned = useMemo(() => shown.filter((p) => p.latitude != null && p.longitude != null), [shown])
   /** Projects with a pin but no watershed yet (added before watersheds, or USGS was down). */
@@ -319,7 +335,7 @@ export default function ProjectList() {
                     )}
                     {show('stage') && (
                       <td>
-                        <StageCell stage={p.stage} />
+                        <StageCell stageId={p.stage_id} list={stageLists.listFor(p.program_id)} />
                       </td>
                     )}
                     {show('program') && (

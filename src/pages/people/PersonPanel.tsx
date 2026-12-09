@@ -198,9 +198,9 @@ export default function PersonPanel({
       if (error) return error.message
       const { data: projects } = await supabase
         .from('projects')
-        .select('id')
+        .select('id, stages!inner(is_closed)')
         .eq('program_id', to)
-        .neq('stage', 'closed')
+        .eq('stages.is_closed', false)
       if (projects?.length) {
         const { error } = await supabase.from('project_people').upsert(
           projects.map((x) => ({ project_id: x.id, person_id: personId, role: 'partner', program_id: to })),

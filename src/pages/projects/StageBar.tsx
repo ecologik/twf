@@ -1,43 +1,56 @@
-import { STAGES, stepOf } from './stages'
+import { Link } from 'react-router-dom'
+import type { Stage } from '../../lib/stages'
 
-/** Seven little bars and the stage name, for the Projects table. */
-export function StageCell({ stage }: { stage: string }) {
-  const step = stepOf(stage)
+/** Little bars (one per stage in the project's list) and the stage name, for the Projects table. */
+export function StageCell({ stageId, list }: { stageId: string; list: Stage[] }) {
+  const step = list.findIndex((s) => s.id === stageId) + 1
   return (
     <span className="stage-cell">
       <span className="stage-mini" aria-hidden="true">
-        {STAGES.map((s, i) => (
+        {list.map((s, i) => (
           <span key={s.id} className={i < step ? 'on' : ''} />
         ))}
       </span>
-      <span>{STAGES[step - 1].name}</span>
+      <span>{list[step - 1]?.name ?? '—'}</span>
     </span>
   )
 }
 
-/** The project page's stage rail: click a step to move the project there. */
+/**
+ * The project page's stage rail: the stages of the project's program (or the
+ * default list). Click a step to move the project there.
+ */
 export default function StageBar({
-  stage,
+  stageId,
+  list,
+  programId,
+  programName,
   busy,
   error,
   onChange,
 }: {
-  stage: string
+  stageId: string | null
+  list: Stage[]
+  programId: string | null
+  /** Set when the program has its own stages. */
+  programName?: string | null
   busy?: boolean
   error?: string | null
   onChange: (id: string) => void
 }) {
-  const step = stepOf(stage)
+  const step = list.findIndex((s) => s.id === stageId) + 1
   return (
     <section className="card stage-card">
       <div className="stage-head">
         <h2 className="card-title">Stage</h2>
         <span className="muted small">
-          {step} of {STAGES.length} · click a step to move the project
+          {step > 0 && `${step} of ${list.length} · `}
+          {programName ? `${programName} stages` : 'Default stages'} · click a step to move the project ·{' '}
+          <Link to={programId ? `/admin/stages?program=${programId}` : '/admin/stages'}>Edit stages</Link>
         </span>
       </div>
-      <div className="stage-track" role="group" aria-label="Project stage">
-        {STAGES.map((s, i) => (
+      <div className="stage-track" role="group" aria-label="Project stage" style={{ gridTemplateColumns: `repeat(${list.length}, 1fr)` }}>
+        {list.map((s, i) => (
           <button
             key={s.id}
             type="button"

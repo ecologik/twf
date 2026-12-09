@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { driveFileUrl } from '../../lib/driveFolders'
 import { supabase } from '../../lib/supabase'
-import { stageName } from '../projects/stages'
 import DriveDialog from '../projects/DriveDialog'
 import { pickContact, type CompanyPerson, type useContractorData } from './data'
 import InsuranceCell from './InsuranceCell'
@@ -404,7 +403,7 @@ export default function ContractorPanel({
                       <li key={b.id}>
                         <Link to={`/projects/${b.id}`}>{b.name}</Link>
                         <span className="muted small">
-                          {stageName(b.stage)} · {b.via.join(', ')}
+                          {b.stage?.name ?? '—'} · {b.via.join(', ')}
                         </span>
                       </li>
                     ))}
