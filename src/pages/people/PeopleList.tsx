@@ -29,6 +29,10 @@ const LIST_COLUMNS: ColumnDef[] = [
   { id: 'roles', label: 'Roles held' },
   { id: 'w9', label: 'W-9' },
   { id: 'contact', label: 'Contact' },
+  { id: 'mobile', label: 'Mobile phone', default: false },
+  { id: 'other_phone', label: 'Other phone', default: false },
+  { id: 'work_email', label: 'Work email', default: false },
+  { id: 'personal_email', label: 'Personal email', default: false },
   { id: 'updated', label: 'Last updated', default: false },
 ]
 
@@ -95,7 +99,7 @@ export default function PeopleList() {
       .filter(
         (p) =>
           !q ||
-          [p.name, p.title, p.organization, p.contractor_id ? companyName.get(p.contractor_id) : null, p.email, p.phone, p.street, p.city]
+          [p.name, p.title, p.organization, p.contractor_id ? companyName.get(p.contractor_id) : null, p.email, p.personal_email, p.phone, p.other_phone, p.street, p.city]
             .some((v) => v?.toLowerCase().includes(q)),
       )
       .sort((a, b) => (order.get(a.record_type)! - order.get(b.record_type)!) || a.name.localeCompare(b.name))
@@ -210,6 +214,10 @@ export default function PeopleList() {
                 {show('roles') && <th>Roles held</th>}
                 {show('w9') && <th>W-9</th>}
                 {show('contact') && <th>Contact</th>}
+                {show('mobile') && <th>Mobile phone</th>}
+                {show('other_phone') && <th>Other phone</th>}
+                {show('work_email') && <th>Work email</th>}
+                {show('personal_email') && <th>Personal email</th>}
                 {show('updated') && <th>Last updated</th>}
               </tr>
             </thead>
@@ -287,11 +295,13 @@ export default function PeopleList() {
                   )}
                   {show('contact') && (
                   <td className="small">
-                    {p.email && <div>{p.email}</div>}
-                    {p.phone && <div className="muted">{p.phone}</div>}
-                    {!p.email && !p.phone && <span className="muted">—</span>}
+                    <ContactLines person={p} />
                   </td>
                   )}
+                  {show('mobile') && <td className="small nowrap">{p.phone ?? <span className="muted">—</span>}</td>}
+                  {show('other_phone') && <td className="small nowrap">{p.other_phone ?? <span className="muted">—</span>}</td>}
+                  {show('work_email') && <td className="small">{p.email ?? <span className="muted">—</span>}</td>}
+                  {show('personal_email') && <td className="small">{p.personal_email ?? <span className="muted">—</span>}</td>}
                   {show('updated') && <td className="muted small nowrap">{shortDate(p.updated_at)}</td>}
                 </tr>
               ))}
@@ -344,4 +354,15 @@ function W9Status({ person }: { person: Person }) {
   }
   if (!needsW9(person)) return <span className="muted">n/a</span>
   return <span className="w9-missing">⚠ Missing</span>
+}
+
+/** The Contact cell: work and personal email, then mobile and other phone, each labelled. */
+function ContactLines({ person: p }: { person: Person }) {
+  const lines = [
+    p.email && <div key="we">{p.email}</div>,
+    p.personal_email && <div key="pe">{p.personal_email} <span className="muted">(personal)</span></div>,
+    p.phone && <div key="m" className="muted">{p.phone} (mobile)</div>,
+    p.other_phone && <div key="o" className="muted">{p.other_phone} (other)</div>,
+  ].filter(Boolean)
+  return lines.length ? <>{lines}</> : <span className="muted">—</span>
 }

@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
     .update({ emailed_at: new Date().toISOString() })
     .eq('note_id', noteId)
     .is('emailed_at', null)
-    .select('person_id, people(name, email, record_type, deceased, no_communication)')
+    .select('person_id, people(name, email, personal_email, record_type, deceased, no_communication)')
   if (claimError) return json({ error: claimError.message }, 500)
   if (!claimed?.length) return json({ results: [] })
 
@@ -101,14 +101,17 @@ Deno.serve(async (req) => {
     const person = tag.people as {
       name: string
       email: string | null
+      personal_email: string | null
       record_type: string
       deceased: boolean | null
       no_communication: boolean | null
     } | null
+    // Work email first, else personal.
+    const to = person?.email || person?.personal_email || null
     let status: string
     if (person?.deceased) status = 'deceased'
     else if (person?.no_communication) status = 'no communication'
-    else if (!person?.email) status = 'no email'
+    else if (!person || !to) status = 'no email'
     else if (!key) status = 'email not set up (SENDGRID_API_KEY)'
     else {
       const link = person.record_type === 'staff' ? `${siteUrl}/projects/${note.project_id}?tab=notes` : null
@@ -127,7 +130,7 @@ Deno.serve(async (req) => {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          personalizations: [{ to: [{ email: person.email, name: person.name }] }],
+          personalizations: [{ to: [{ email: to, name: person.name }] }],
           from: { email: from, name: Deno.env.get('NOTIFY_FROM_NAME') ?? 'TWF Dashboard' },
           ...(replyTo ? { reply_to: { email: replyTo, name: author } } : {}),
           subject,
