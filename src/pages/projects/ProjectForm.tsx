@@ -105,11 +105,11 @@ export default function ProjectForm() {
   useEffect(() => {
     if (isNew) return
     // Missing table (funding migration not run yet) just leaves no badge.
-    supabase
-      .from('funding_allocations')
-      .select('budget_id')
-      .eq('project_id', id)
-      .then(({ data }) => setFundingCount(new Set((data ?? []).map((r) => r.budget_id as string)).size))
+    // The badge counts budgets plus one-off funding (cost share etc.).
+    Promise.all([
+      supabase.from('funding_allocations').select('budget_id').eq('project_id', id),
+      supabase.from('project_other_funding').select('id', { count: 'exact', head: true }).eq('project_id', id),
+    ]).then(([a, o]) => setFundingCount(new Set((a.data ?? []).map((r) => r.budget_id as string)).size + (o.count ?? 0)))
   }, [id, isNew])
 
   useEffect(() => {

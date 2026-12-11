@@ -6,25 +6,35 @@ import {
   defaultBudget,
   money,
   niceDate,
+  OTHER_KINDS,
+  otherKindLabel,
   parseMoney,
   todayIso,
   useFunding,
+  useOtherFunding,
   type FundingAllocation,
   type FundingBudget,
   type FundingSpend,
+  type OtherFunding,
+  type OtherKind,
 } from '../funding/data'
 import { SourceTag } from '../funding/parts'
+import FundingPie, { ONE_OFF_COLORS, type PieSlice } from './FundingPie'
 
 /**
  * A project's Funding tab: how much it gets from each source's budget
  * (allocations, which count against that budget straight away) and what has
- * actually been spent on it.
+ * actually been spent on it. One-off funding from outside TWF's sources
+ * (cost share, in-kind…) sits in the same table and adds to the project's
+ * value without touching any budget.
  */
 export default function FundingTab({ projectId, onCount }: { projectId: string; onCount?: (n: number) => void }) {
   // Allocations and spending for this project; sources and budgets for all.
   const { data, error, reload } = useFunding(projectId)
   // Every allocation and spend (all projects), to show what's left in each budget.
   const all = useFunding()
+  // One-off funding not from a TWF source (project_other_funding).
+  const other = useOtherFunding(projectId)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -41,6 +51,14 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   const [editAmount, setEditAmount] = useState('')
   const [editNote, setEditNote] = useState('')
 
+  // One-off funding: add (otherForm 'new') or change one (its id)
+  const [otherForm, setOtherForm] = useState<string | null>(null)
+  const [oName, setOName] = useState('')
+  const [oKind, setOKind] = useState<OtherKind>('cost_share')
+  const [oAmount, setOAmount] = useState('')
+  const [oSpent, setOSpent] = useState('')
+  const [oNote, setONote] = useState('')
+
   // Record spending
   const [spending, setSpending] = useState(false)
   const [spendBudget, setSpendBudget] = useState('')
@@ -53,10 +71,11 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   const budgetById = useMemo(() => new Map((data?.budgets ?? []).map((b) => [b.id, b])), [data])
   const allocations = useMemo(() => data?.allocations ?? [], [data])
   const spends = useMemo(() => data?.spending ?? [], [data])
+  const others = useMemo(() => other.rows ?? [], [other.rows])
 
   useEffect(() => {
-    if (data) onCount?.(new Set(allocations.map((a) => a.budget_id)).size)
-  }, [data, allocations, onCount])
+    if (data && other.rows) onCount?.(new Set(allocations.map((a) => a.budget_id)).size + other.rows.length)
+  }, [data, allocations, other.rows, onCount])
 
   /** What's left in a budget across every project and spend-down. */
   const leftIn = (b: FundingBudget) => (all.data ? budgetStats(b, all.data.allocations, all.data.spending).remaining : null)
@@ -89,6 +108,32 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   const allocated = allocations.reduce((a, x) => a + x.amount, 0)
   const reserveTotal = allocations.filter((a) => a.is_reserve).reduce((a, x) => a + x.amount, 0)
   const spent = spends.reduce((a, x) => a + x.amount, 0)
+  const otherAmount = others.reduce((a, x) => a + x.amount, 0)
+  const otherSpent = others.reduce((a, x) => a + x.spent, 0)
+  // The whole project: TWF's sources plus one-off funding.
+  const value = allocated + otherAmount
+  const spentAll = spent + otherSpent
+
+  // Pie: one slice per TWF source (all its budgets together), then each one-off.
+  const slices = useMemo<PieSlice[]>(() => {
+    const bySource = new Map<string, number>()
+    for (const a of allocations) {
+      const sid = budgetById.get(a.budget_id)?.source_id
+      if (sid) bySource.set(sid, (bySource.get(sid) ?? 0) + a.amount)
+    }
+    const twf = sources
+      .filter((src) => bySource.has(src.id))
+      .map((src) => ({ key: src.id, label: src.code, sub: src.name, value: bySource.get(src.id) ?? 0, color: src.color }))
+    const one = others.map((o, i) => ({
+      key: o.id,
+      label: o.name,
+      sub: otherKindLabel(o.kind),
+      value: o.amount,
+      color: ONE_OFF_COLORS[i % ONE_OFF_COLORS.length],
+      hatched: true,
+    }))
+    return [...twf, ...one]
+  }, [allocations, budgetById, sources, others])
 
   const budgetsFor = (sid: string) =>
     (data?.budgets ?? []).filter((b) => b.source_id === sid).sort((a, b) => (a.starts_on < b.starts_on ? 1 : -1))
@@ -101,6 +146,7 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     setReserve(false)
     setNote('')
     setAdding(true)
+    setOtherForm(null)
     setMsg(null)
   }
 
@@ -116,6 +162,39 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     after?.()
     reload()
     all.reload()
+    other.reload()
+  }
+
+  function startOther(o?: OtherFunding) {
+    setOtherForm(o ? o.id : 'new')
+    setOName(o?.name ?? '')
+    setOKind(o?.kind ?? 'cost_share')
+    setOAmount(o ? String(o.amount) : '')
+    setOSpent(o && o.spent ? String(o.spent) : '')
+    setONote(o?.note ?? '')
+    setAdding(false)
+    setMsg(null)
+  }
+
+  function saveOther(e?: FormEvent) {
+    e?.preventDefault()
+    const n = parseMoney(oAmount)
+    const sp = oSpent.trim() ? parseMoney(oSpent) : 0
+    if (!oName.trim()) return setMsg('Say who or what the funding is from.')
+    if (n == null || n < 0) return setMsg('Enter an amount.')
+    if (sp == null || sp < 0) return setMsg('Enter how much has been spent, or leave it blank.')
+    const row = { name: oName.trim(), kind: oKind, amount: n, spent: sp, note: oNote.trim() || null }
+    run(
+      otherForm === 'new'
+        ? supabase.from('project_other_funding').insert({ project_id: projectId, ...row })
+        : supabase.from('project_other_funding').update(row).eq('id', otherForm ?? ''),
+      () => setOtherForm(null),
+    )
+  }
+
+  function removeOther(o: OtherFunding) {
+    if (!confirm(`Take ${o.name} (${money(o.amount)}) off this project?`)) return
+    run(supabase.from('project_other_funding').delete().eq('id', o.id))
   }
 
   function add(e: FormEvent) {
@@ -171,7 +250,7 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   }
 
   if (error) return <p className="error">Couldn't load funding: {error}</p>
-  if (!data) return <p className="muted">Loading…</p>
+  if (!data || !other.rows) return <p className="muted">Loading…</p>
 
   const pickedBudget = budgetById.get(budgetId)
   const pickedLeft = pickedBudget ? leftIn(pickedBudget) : null
@@ -181,21 +260,23 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     <div className="mt-tab">
       <section className="mt-summary" aria-label="Funding summary">
         <div className="mt-stat">
-          <span className="mt-stat-label">Allocated</span>
-          <span className="mt-stat-value">{allocated ? money(allocated) : '—'}</span>
+          <span className="mt-stat-label">{otherAmount ? 'Project value' : 'Allocated'}</span>
+          <span className="mt-stat-value">{value ? money(value) : '—'}</span>
           <span className="muted small">
-            from {rows.length} {rows.length === 1 ? 'budget' : 'budgets'}
+            {otherAmount
+              ? `${money(allocated)} TWF sources + ${money(otherAmount)} one-off`
+              : `from ${rows.length} ${rows.length === 1 ? 'budget' : 'budgets'}`}
           </span>
         </div>
         <div className="mt-stat">
           <span className="mt-stat-label">Spent</span>
-          <span className="mt-stat-value">{spent ? money(spent) : '—'}</span>
-          <span className="muted small">{allocated ? `${Math.round((spent / allocated) * 100)}% of allocated` : 'nothing recorded'}</span>
+          <span className="mt-stat-value">{spentAll ? money(spentAll) : '—'}</span>
+          <span className="muted small">{value ? `${Math.round((spentAll / value) * 100)}% of ${otherAmount ? 'project value' : 'allocated'}` : 'nothing recorded'}</span>
         </div>
         <div className="mt-stat">
           <span className="mt-stat-label">Left to spend</span>
-          <span className={`mt-stat-value${allocated - spent < 0 ? ' fund-over' : ''}`}>{allocated ? money(allocated - spent) : '—'}</span>
-          <span className="muted small">{allocated - spent < 0 ? 'spent more than allocated' : 'allocated, not spent yet'}</span>
+          <span className={`mt-stat-value${value - spentAll < 0 ? ' fund-over' : ''}`}>{value ? money(value - spentAll) : '—'}</span>
+          <span className="muted small">{value - spentAll < 0 ? 'spent more than allocated' : 'allocated, not spent yet'}</span>
         </div>
         <div className="mt-stat">
           <span className="mt-stat-label">Maintenance reserve</span>
@@ -206,18 +287,76 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
 
       {msg && <p className="error">{msg}</p>}
 
+      {value > 0 && (
+        <section className="card mt-card">
+          <h2 className="card-title">Where the money comes from</h2>
+          <FundingPie slices={slices} />
+        </section>
+      )}
+
       <section className="card mt-card">
         <div className="mt-head">
           <h2 className="card-title">Funding sources</h2>
-          {!adding && (
-            <button type="button" className="primary" onClick={startAdd} disabled={!sources.length}>
-              + Add funding
-            </button>
+          {!adding && !otherForm && (
+            <div className="fund-head-actions">
+              <button type="button" onClick={() => startOther()} disabled={other.missing} title="Cost share, in-kind or other money that isn't one of TWF's funding sources">
+                + Add one-off
+              </button>
+              <button type="button" className="primary" onClick={startAdd} disabled={!sources.length}>
+                + Add funding
+              </button>
+            </div>
           )}
         </div>
         <p className="muted small mt-intro">
-          Money allocated here counts against the source's budget straight away, whether or not it has been spent yet.
+          Money allocated from a TWF funding source counts against its budget straight away, whether or not it has been spent yet. One-off
+          funding (a landowner's or partner's cost share, in-kind work) adds to the project's value without touching any budget.
         </p>
+        {other.missing && (
+          <p className="warn-text small">One-off funding needs the 20261211000000_project_other_funding.sql migration run in Supabase.</p>
+        )}
+
+        {otherForm === 'new' && (
+          <form className="mt-form" onSubmit={saveOther}>
+            <div className="fund-form-grid">
+              <label className="span2">
+                From
+                <input value={oName} onChange={(e) => setOName(e.target.value)} maxLength={200} placeholder="Smith Farms cost share" autoFocus />
+              </label>
+              <label>
+                Kind
+                <select value={oKind} onChange={(e) => setOKind(e.target.value as OtherKind)}>
+                  {OTHER_KINDS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Amount
+                <input value={oAmount} onChange={(e) => setOAmount(e.target.value)} inputMode="decimal" placeholder="$15,000" />
+              </label>
+              <label className="span3">
+                Note
+                <input value={oNote} onChange={(e) => setONote(e.target.value)} maxLength={2000} placeholder="Optional: what it covers, agreement date…" />
+              </label>
+              <label>
+                Spent so far
+                <input value={oSpent} onChange={(e) => setOSpent(e.target.value)} inputMode="decimal" placeholder="$0" />
+              </label>
+            </div>
+            <p className="muted small">Not one of TWF's funding sources: it won't show on the Funding pages or use any budget.</p>
+            <div className="form-actions">
+              <button type="submit" className="primary" disabled={busy}>
+                {busy ? 'Saving…' : 'Add one-off funding'}
+              </button>
+              <button type="button" onClick={() => setOtherForm(null)} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
         {adding && (
           <form className="mt-form" onSubmit={add}>
@@ -289,10 +428,10 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
           </form>
         )}
 
-        {rows.length === 0 && !adding ? (
+        {rows.length === 0 && others.length === 0 && !adding && !otherForm ? (
           <p className="muted small">No funding on this project yet.</p>
         ) : (
-          rows.length > 0 && (
+          (rows.length > 0 || others.length > 0) && (
             <div className="table-scroll">
               <table className="list co-table fund-table">
                 <thead>
@@ -388,12 +527,73 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
                         : []),
                     ]
                   })}
+                  {others.length > 0 && rows.length > 0 && (
+                    <tr className="fund-subtotal">
+                      <td>TWF funding sources</td>
+                      <td />
+                      <td className="num mono">{money(allocated)}</td>
+                      <td className="num mono">{money(spent)}</td>
+                      <td className={`num mono${allocated - spent < 0 ? ' fund-over' : ''}`}>{money(allocated - spent)}</td>
+                      <td />
+                    </tr>
+                  )}
+                  {others.map((o) => (
+                    <tr key={o.id} className="fund-other">
+                      <td>
+                        <span className="fund-tag">
+                          <span className="fund-offproject">{otherKindLabel(o.kind)}</span>
+                          <strong>{o.name}</strong>
+                        </span>
+                        {o.note && otherForm !== o.id && <div className="muted small">{o.note}</div>}
+                      </td>
+                      <td className="small muted">One-off, not a TWF budget</td>
+                      {otherForm === o.id ? (
+                        <td colSpan={4}>
+                          <form className="fund-inline-edit" onSubmit={saveOther}>
+                            <input value={oName} onChange={(e) => setOName(e.target.value)} placeholder="From" aria-label="From" maxLength={200} autoFocus />
+                            <select value={oKind} onChange={(e) => setOKind(e.target.value as OtherKind)} aria-label="Kind">
+                              {OTHER_KINDS.map((k) => (
+                                <option key={k.id} value={k.id}>
+                                  {k.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input className="fund-money" value={oAmount} onChange={(e) => setOAmount(e.target.value)} inputMode="decimal" placeholder="Amount" aria-label="Amount" />
+                            <input className="fund-money" value={oSpent} onChange={(e) => setOSpent(e.target.value)} inputMode="decimal" placeholder="Spent" aria-label="Spent so far" />
+                            <input value={oNote} onChange={(e) => setONote(e.target.value)} placeholder="Note" aria-label="Note" maxLength={2000} />
+                            <button type="submit" className="primary" disabled={busy}>
+                              Save
+                            </button>
+                            <button type="button" onClick={() => setOtherForm(null)}>
+                              Cancel
+                            </button>
+                          </form>
+                        </td>
+                      ) : (
+                        <>
+                          <td className="num mono">{money(o.amount)}</td>
+                          <td className="num mono">{money(o.spent)}</td>
+                          <td className={`num mono${o.spent > o.amount ? ' fund-over' : ''}`}>
+                            {o.spent > o.amount ? `${money(o.spent - o.amount)} over` : money(o.amount - o.spent)}
+                          </td>
+                          <td className="nowrap">
+                            <button type="button" className="link-button small" onClick={() => startOther(o)}>
+                              Change
+                            </button>{' '}
+                            <button type="button" className="icon-button small-x" title="Take off this project" aria-label="Take off this project" onClick={() => removeOther(o)}>
+                              ×
+                            </button>
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
                   <tr className="fund-total">
-                    <td>Total</td>
+                    <td>{others.length ? 'Project total' : 'Total'}</td>
                     <td />
-                    <td className="num mono">{money(allocated)}</td>
-                    <td className="num mono">{money(spent)}</td>
-                    <td className={`num mono${allocated - spent < 0 ? ' fund-over' : ''}`}>{money(allocated - spent)}</td>
+                    <td className="num mono">{money(value)}</td>
+                    <td className="num mono">{money(spentAll)}</td>
+                    <td className={`num mono${value - spentAll < 0 ? ' fund-over' : ''}`}>{money(value - spentAll)}</td>
                     <td />
                   </tr>
                 </tbody>
