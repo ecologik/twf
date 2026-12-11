@@ -1187,3 +1187,23 @@ a.ov-tile.ov-link:hover { border-color: var(--accent); }
   .practice-pill.primary { border-color: #8fb7d6; }
   .practice-primary { color: #8fb7d6; }
 }
+
+/* Money by practice (project Funding tab) */
+.pm-years { margin: 0; }
+.pm-table .type-tag .dot, .pm-line .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+.pm-table .practice-primary { margin-left: 0.3rem; }
+button.pm-plan { font-family: inherit; font-variant-numeric: tabular-nums; }
+.pm-edit { justify-content: flex-end; }
+.pm-edit .fund-money { width: 7rem; text-align: right; }
+.pm-bar-col { width: 22%; min-width: 6rem; }
+.pm-bar { display: block; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.pm-bar span { display: block; height: 100%; border-radius: 4px; }
+.fund-log.pm-log li { grid-template-columns: 7.5rem 1fr minmax(8rem, 11rem) auto 2rem; }
+.pm-line { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; }
+select.pm-line-select { font-size: 0.82rem; padding: 0.15rem 0.3rem; max-width: 100%; min-width: 0; }
+select.pm-line-select.unset { color: var(--muted); border-style: dashed; }
+@media (max-width: 640px) {
+  .fund-log.pm-log li { grid-template-columns: 1fr auto 2rem; }
+  .fund-log.pm-log .fund-log-date, .fund-log.pm-log .fund-log-what { grid-column: 1 / -1; }
+}
+.pm-log-tag { display: inline-flex; font-size: 0.85rem; }
