@@ -50,6 +50,64 @@ export type FundingSpend = {
   created_at: string
 }
 
+/**
+ * public.project_other_funding: one-off money on a project from outside TWF's
+ * funding sources (a landowner's cost share, in-kind work…). Adds to the
+ * project's value; never counts against a budget.
+ */
+export type OtherFunding = {
+  id: string
+  project_id: string
+  name: string
+  kind: OtherKind
+  amount: number
+  spent: number
+  note: string | null
+  created_at: string
+}
+
+/** Mirrors the check on project_other_funding.kind. */
+export const OTHER_KINDS = [
+  { id: 'cost_share', label: 'Cost share' },
+  { id: 'in_kind', label: 'In-kind' },
+  { id: 'grant', label: 'Grant' },
+  { id: 'other', label: 'Other' },
+] as const
+export type OtherKind = (typeof OTHER_KINDS)[number]['id']
+export const otherKindLabel = (k: string) => OTHER_KINDS.find((x) => x.id === k)?.label ?? k
+
+export const OTHER_COLUMNS = 'id, project_id, name, kind, amount, spent, note, created_at'
+
+/**
+ * A project's one-off funding. `missing` is true when the table isn't there yet
+ * (migration not run), so the Funding tab can say so without breaking.
+ */
+export function useOtherFunding(projectId: string) {
+  const [rows, setRows] = useState<OtherFunding[] | null>(null)
+  const [missing, setMissing] = useState(false)
+
+  const reload = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('project_other_funding')
+      .select(OTHER_COLUMNS)
+      .eq('project_id', projectId)
+      .order('created_at')
+    if (error) {
+      setMissing(true)
+      setRows([])
+      return
+    }
+    setMissing(false)
+    setRows(((data ?? []) as OtherFunding[]).map((x) => ({ ...x, amount: Number(x.amount), spent: Number(x.spent) })))
+  }, [projectId])
+
+  useEffect(() => {
+    reload()
+  }, [reload])
+
+  return { rows, missing, reload }
+}
+
 export const SOURCE_COLUMNS = 'id, code, name, funder, color, report_cycle, notes, sort_order, active'
 export const BUDGET_COLUMNS = 'id, source_id, label, starts_on, ends_on, amount, notes'
 export const ALLOCATION_COLUMNS = 'id, project_id, budget_id, amount, is_reserve, note, created_at'

@@ -1084,10 +1084,26 @@ a.fund-card.retired { opacity: 0.65; }
 .fund-reserve { margin-left: 0.5rem; font-size: 0.75rem; font-weight: 600; padding: 0.05rem 0.5rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); white-space: nowrap; }
 table.fund-table th.num, table.fund-table td.num { text-align: right; }
 table.fund-table tr.fund-total td { font-weight: 700; border-bottom: 0; }
+table.fund-table tr.fund-subtotal td { font-weight: 600; color: var(--muted); }
+table.fund-table tr.fund-other td:first-child .fund-tag { white-space: normal; flex-wrap: wrap; }
+.fund-pie { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; }
+.fund-pie svg { width: 180px; height: 180px; flex: 0 0 auto; }
+.fund-pie-big { font-family: var(--font-heading); font-weight: 700; font-size: 17px; fill: var(--text); }
+.fund-pie-small { font-size: 10px; fill: var(--muted); }
+.fund-pie-legend { list-style: none; margin: 0; padding: 0; flex: 1 1 18rem; max-width: 34rem; }
+.fund-pie-legend li { display: grid; grid-template-columns: 14px 1fr auto 3rem; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.25rem; border-bottom: 1px solid var(--border); border-radius: 4px; }
+.fund-pie-legend li:last-child { border-bottom: 0; }
+.fund-pie-legend li.on { background: color-mix(in srgb, var(--twf-navy) 5%, transparent); }
+.fund-pie-legend i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
+.fund-pie-legend .mono { text-align: right; }
+.fund-head-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+.fund-inline-edit input.fund-money { width: 7rem; flex: 0 0 auto; }
 table.fund-table td:first-child { min-width: 15rem; }
 .fund-inline-edit { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .fund-inline-edit input:first-child { width: 8rem; }
 .fund-inline-edit input:nth-child(2) { flex: 1; min-width: 10rem; }
+form.fund-inline-edit input:first-child { width: 11rem; }
+form.fund-inline-edit input:nth-child(5) { flex: 1; min-width: 8rem; }
 a.plain-link { color: var(--text); text-decoration: none; }
 a.ov-tile.ov-link { color: var(--text); text-decoration: none; }
 a.ov-tile.ov-link:hover { border-color: var(--accent); }
