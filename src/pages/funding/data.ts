@@ -61,8 +61,20 @@ export type OtherFunding = {
   name: string
   kind: OtherKind
   amount: number
+  /** Sum of its spending line items (project_other_spending), worked out here. */
   spent: number
   note: string | null
+  created_at: string
+}
+
+/** public.project_other_spending: money spent from a one-off on a date. */
+export type OtherSpend = {
+  id: string
+  other_funding_id: string
+  spent_on: string
+  amount: number
+  description: string | null
+  author_name: string | null
   created_at: string
 }
 
@@ -76,14 +88,17 @@ export const OTHER_KINDS = [
 export type OtherKind = (typeof OTHER_KINDS)[number]['id']
 export const otherKindLabel = (k: string) => OTHER_KINDS.find((x) => x.id === k)?.label ?? k
 
-export const OTHER_COLUMNS = 'id, project_id, name, kind, amount, spent, note, created_at'
+export const OTHER_COLUMNS = 'id, project_id, name, kind, amount, note, created_at'
+export const OTHER_SPEND_COLUMNS = 'id, other_funding_id, spent_on, amount, description, author_name, created_at'
 
 /**
- * A project's one-off funding. `missing` is true when the table isn't there yet
- * (migration not run), so the Funding tab can say so without breaking.
+ * A project's one-off funding and its spending. `missing` is true when the
+ * tables aren't there yet (migrations not run), so the Funding tab can say so
+ * without breaking.
  */
 export function useOtherFunding(projectId: string) {
   const [rows, setRows] = useState<OtherFunding[] | null>(null)
+  const [spends, setSpends] = useState<OtherSpend[]>([])
   const [missing, setMissing] = useState(false)
 
   const reload = useCallback(async () => {
@@ -92,20 +107,32 @@ export function useOtherFunding(projectId: string) {
       .select(OTHER_COLUMNS)
       .eq('project_id', projectId)
       .order('created_at')
-    if (error) {
+    const funds = (data ?? []) as Omit<OtherFunding, 'spent'>[]
+    const sp = funds.length
+      ? await supabase
+          .from('project_other_spending')
+          .select(OTHER_SPEND_COLUMNS)
+          .in('other_funding_id', funds.map((f) => f.id))
+      : { data: [], error: null }
+    if (error || sp.error) {
       setMissing(true)
       setRows([])
+      setSpends([])
       return
     }
+    const lines = ((sp.data ?? []) as OtherSpend[]).map((x) => ({ ...x, amount: Number(x.amount) }))
+    const spentBy = new Map<string, number>()
+    for (const l of lines) spentBy.set(l.other_funding_id, (spentBy.get(l.other_funding_id) ?? 0) + l.amount)
     setMissing(false)
-    setRows(((data ?? []) as OtherFunding[]).map((x) => ({ ...x, amount: Number(x.amount), spent: Number(x.spent) })))
+    setSpends(lines)
+    setRows(funds.map((x) => ({ ...x, amount: Number(x.amount), spent: spentBy.get(x.id) ?? 0 })))
   }, [projectId])
 
   useEffect(() => {
     reload()
   }, [reload])
 
-  return { rows, missing, reload }
+  return { rows, spends, missing, reload }
 }
 
 export const SOURCE_COLUMNS = 'id, code, name, funder, color, report_cycle, notes, sort_order, active'
