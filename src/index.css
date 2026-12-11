@@ -72,6 +72,30 @@ button.topnav-button {
   font-weight: 700; text-transform: uppercase; font-size: 0.85rem; padding: 0.5rem 1rem;
 }
 button.topnav-button:hover { filter: brightness(1.05); }
+/* Settings dropdown in the top bar */
+.settings-menu { position: relative; }
+button.settings-menu-button {
+  display: inline-flex; align-items: center; gap: 0.4rem; background: none; border: 0; border-radius: 0;
+  color: #fff; font-family: var(--font-heading); font-weight: 700; font-size: 0.95rem;
+  text-transform: uppercase; letter-spacing: 0.02em; padding: 0.25rem 0; border-bottom: 3px solid transparent;
+}
+button.settings-menu-button:hover { border-bottom-color: rgba(255, 255, 255, 0.5); }
+button.settings-menu-button.active { border-bottom-color: var(--twf-green); }
+button.settings-menu-button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.settings-menu-list {
+  position: absolute; left: -0.75rem; top: calc(100% + 10px); z-index: 1000; width: min(300px, 92vw);
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); padding: 0.4rem; display: flex; flex-direction: column;
+}
+.topnav-links .settings-menu-list a {
+  display: flex; flex-direction: column; gap: 0.1rem; padding: 0.5rem 0.65rem; border: 0; border-radius: 6px;
+  color: var(--text); text-transform: none; letter-spacing: 0; font-family: var(--font-body); font-weight: 400;
+}
+.topnav-links .settings-menu-list a strong { font-family: var(--font-heading); font-weight: 600; font-size: 0.95rem; }
+.topnav-links .settings-menu-list a span { color: var(--muted); font-size: 0.85rem; }
+.topnav-links .settings-menu-list a:hover { background: var(--bg); }
+.topnav-links .settings-menu-list a.active { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); box-shadow: inset 3px 0 0 var(--accent); }
+
 /* Grey second row with the dashboard sections */
 .subnav { background: var(--subnav-bg); border-bottom: 1px solid var(--subnav-line); }
 .subnav-inner {
@@ -94,6 +118,10 @@ button.topnav-button:hover { filter: brightness(1.05); }
   .topnav-links { order: 3; flex-basis: 100%; gap: 1.25rem; }
   .topnav-email { display: none; }
   .topnav-logo img { height: 44px; }
+  /* Settings list spans the bar instead of running off the right edge */
+  .topnav-inner { position: relative; }
+  .settings-menu { position: static; }
+  .settings-menu-list { left: 0.75rem; right: 0.75rem; width: auto; top: calc(100% - 4px); }
 }
 
 button {
