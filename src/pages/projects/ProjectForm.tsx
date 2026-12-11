@@ -16,6 +16,7 @@ import MonitoringTab from './MonitoringTab'
 import FundingTab from './FundingTab'
 import PublicImages from './PublicImages'
 import ProgramCard from './ProgramCard'
+import PracticesCard from './PracticesCard'
 import type { FeatureCollection } from 'geojson'
 import StageBar from './StageBar'
 import { useStages } from '../../lib/stages'
@@ -549,6 +550,8 @@ export default function ProjectForm() {
                   .then(({ count }) => setPeopleCount(count ?? null))
               }
             />
+
+            {id && <PracticesCard projectId={id} />}
 
             <section className="card field">
               <div className="field-head">
