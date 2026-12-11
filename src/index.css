@@ -1210,3 +1210,5 @@ select.pm-line-select.unset { color: var(--muted); border-style: dashed; }
 .pm-x { width: 2rem; text-align: right; }
 .fund-invoice-pick input[type='file'] { font-size: 0.82rem; max-width: 15rem; }
 a.fund-invoice { white-space: nowrap; }
+.mt-reminder { font-size: 0.8rem; max-width: 24rem; }
+.mt-reminder .link-button { color: var(--accent); }
