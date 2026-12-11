@@ -939,6 +939,31 @@ table.people-table tr.deceased td { opacity: 0.7; }
 .kind-phone { --kind: #c98a12; }
 .kind-event { --kind: #8a5bb0; }
 
+/* Activity log reasons ("why we spoke") */
+.reason-chips { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.reason-chip {
+  display: inline-block; font-size: 0.75rem; font-weight: 600; white-space: nowrap; line-height: 1.45;
+  padding: 0 0.5rem; border-radius: 999px; color: #1f5f6b;
+  background: color-mix(in srgb, #2b8a9a 14%, var(--surface)); border: 1px solid color-mix(in srgb, #2b8a9a 40%, var(--border));
+}
+@media (prefers-color-scheme: dark) { .reason-chip { color: #8fd3de; } }
+.reason-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.reason-picker .pill-label { min-width: 0; }
+.reason-picker button.pill { padding: 0.15rem 0.6rem; font-size: 0.8rem; }
+.reason-new { display: inline-flex; align-items: center; gap: 0.35rem; }
+.reason-new input { width: 10rem; padding: 0.2rem 0.45rem; font-size: 0.85rem; }
+.reason-new button.primary { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
+.reason-edit-link { margin-left: auto; color: var(--muted); }
+.activity-list .reason-picker { margin-top: 0.4rem; padding: 0.45rem 0.55rem; border: 1px dashed var(--border); border-radius: 8px; }
+button.activity-reasons-edit { color: var(--muted); font-size: 0.8rem; }
+.reason-picker .link-button, .reason-edit-link { font-size: 0.8rem; }
+.recent-reasons { margin: 0 0 0.25rem; }
+.recent-reasons .pill-label { min-width: 0; }
+label.reason-filter { display: inline-flex; flex-direction: row; align-items: center; gap: 0.4rem; margin: 0; }
+label.reason-filter select { width: auto; }
+td.reasons-order { white-space: nowrap; }
+td.reasons-order button { display: inline-block; margin-right: 0.25rem; }
+
 /* People page: Recent activity card */
 .recent-activity { padding: 0.9rem 1.25rem; margin-bottom: 1rem; }
 .recent-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
