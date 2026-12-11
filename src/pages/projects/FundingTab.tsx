@@ -648,7 +648,17 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
       </section>
 
       {practices.rows && (
-        <PracticeMoney projectId={projectId} value={value} lines={log} types={practices.types} practices={practiceRows} />
+        <PracticeMoney
+          projectId={projectId}
+          value={value}
+          lines={log}
+          types={practices.types}
+          practices={practiceRows}
+          onChanged={() => {
+            reload()
+            other.reload()
+          }}
+        />
       )}
 
       <section className="card mt-card">

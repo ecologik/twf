@@ -4,7 +4,7 @@ import type { PracticeType, ProjectPracticeRow } from '../../lib/practices'
 import { money, parseMoney } from '../funding/data'
 
 type PlanRow = { practice_type: string; amount: number; note: string | null }
-type Line = { spent_on: string; amount: number; practice_type: string | null }
+type Line = { id: string; spent_on: string; amount: number; practice_type: string | null; other_funding_id?: string }
 
 const NONE = '__none__'
 
@@ -20,6 +20,7 @@ export default function PracticeMoney({
   lines,
   types,
   practices,
+  onChanged,
 }: {
   projectId: string
   /** The project's whole value (TWF allocations + one-offs). */
@@ -29,6 +30,8 @@ export default function PracticeMoney({
   types: PracticeType[]
   /** The project's practices (project_practices), main one first. */
   practices: ProjectPracticeRow[]
+  /** Payments were changed here (reload the spending). */
+  onChanged?: () => void
 }) {
   const [plans, setPlans] = useState<PlanRow[] | null>(null)
   const [missing, setMissing] = useState(false)
@@ -90,6 +93,31 @@ export default function PracticeMoney({
     load()
   }
 
+  /** Take a practice that's no longer on the project off this card: its plan goes and its payments become "no practice". */
+  async function removeRow(id: string, name: string) {
+    const tagged = lines.filter((l) => l.practice_type === id)
+    const p = planOf.get(id) ?? 0
+    const parts = [
+      p ? `its plan of ${money(p)}` : '',
+      tagged.length ? `${tagged.length} ${tagged.length === 1 ? 'payment' : 'payments'} (${money(tagged.reduce((a, l) => a + l.amount, 0))}) go back to "No practice"` : '',
+    ].filter(Boolean)
+    if (!confirm(`Remove ${name} from Money by practice? ${parts.join(', and ')}.`)) return
+    setBusy(true)
+    setMsg(null)
+    const twf = tagged.filter((l) => !l.other_funding_id).map((l) => l.id)
+    const one = tagged.filter((l) => l.other_funding_id).map((l) => l.id)
+    const results = await Promise.all([
+      supabase.from('project_practice_budgets').delete().eq('project_id', projectId).eq('practice_type', id),
+      twf.length ? supabase.from('funding_spending').update({ practice_type: null }).in('id', twf) : null,
+      one.length ? supabase.from('project_other_spending').update({ practice_type: null }).in('id', one) : null,
+    ])
+    setBusy(false)
+    const err = results.find((r) => r?.error)?.error
+    if (err) setMsg(err.message)
+    load()
+    if (tagged.length) onChanged?.()
+  }
+
   if (missing)
     return (
       <section className="card mt-card">
@@ -133,6 +161,7 @@ export default function PracticeMoney({
                 <th className="num">{year ? `Spent in ${year}` : 'Spent'}</th>
                 {!year && <th className="num">Left</th>}
                 <th className="pm-bar-col" aria-label="Spent of planned" />
+                <th aria-label="Remove" />
               </tr>
             </thead>
             <tbody>
@@ -203,6 +232,20 @@ export default function PracticeMoney({
                         </span>
                       )}
                     </td>
+                    <td className="pm-x">
+                      {!onProject.has(id) && (
+                        <button
+                          type="button"
+                          className="icon-button small-x"
+                          title="Remove from Money by practice"
+                          aria-label={`Remove ${t?.name ?? id}`}
+                          disabled={busy}
+                          onClick={() => removeRow(id, t?.name ?? id)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 )
               })}
@@ -216,6 +259,7 @@ export default function PracticeMoney({
                   <td className="num mono">{money(unassigned)}</td>
                   {!year && <td />}
                   <td />
+                  <td />
                 </tr>
               )}
               <tr className="fund-total">
@@ -223,6 +267,7 @@ export default function PracticeMoney({
                 <td className="num mono">{money(planned)}</td>
                 <td className="num mono">{money(spentAll)}</td>
                 {!year && <td className={`num mono${planned - (spentAll - unassigned) < 0 ? ' fund-over' : ''}`}>{money(planned - (spentAll - unassigned))}</td>}
+                <td />
                 <td />
               </tr>
             </tbody>

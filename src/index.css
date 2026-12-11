@@ -1207,3 +1207,4 @@ select.pm-line-select.unset { color: var(--muted); border-style: dashed; }
   .fund-log.pm-log .fund-log-date, .fund-log.pm-log .fund-log-what { grid-column: 1 / -1; }
 }
 .pm-log-tag { display: inline-flex; font-size: 0.85rem; }
+.pm-x { width: 2rem; text-align: right; }
