@@ -41,7 +41,7 @@ which a `pg_cron` job in the database calls once a day.
 
    select cron.schedule(
      'maintenance-reminders',
-     '0 13 * * *',  -- every day at 13:00 UTC (7 AM Central in winter, 8 AM in summer)
+     '0 13 * * *',  -- every day at 13:00 UTC (8 AM Eastern in winter, 9 AM in summer)
      $$
      select net.http_post(
        url := 'https://jhowpquqdmdjwviqnjll.supabase.co/functions/v1/maintenance-reminders',
@@ -76,3 +76,43 @@ which a `pg_cron` job in the database calls once a day.
 - Tasks without an owner, and owners marked Deceased or No communication, are
   never emailed.
 - To stop the emails: `select cron.unschedule('maintenance-reminders');`
+
+## Send one now (test)
+
+Each task on the Monitoring tab has **Send reminder now** under its due date.
+It emails that task's owner straight away, whatever the date, and shows the
+result in the same spot ("Reminder sent to …", or why it wasn't sent). It
+uses the same function, so it also proves the function is deployed and
+SendGrid works. The daily job is a separate thing: check it with the
+queries below.
+
+## When an email didn't come
+
+Under each task's due date the Monitoring tab says where its reminder
+stands. "Reminder goes out at the next 8 AM run" means the daily job hasn't
+picked it up yet: a task added or edited after that morning's run waits for
+the next one. Otherwise, in the SQL Editor:
+
+```sql
+-- 1. Is the job scheduled?
+select jobid, jobname, schedule, active from cron.job;
+
+-- 2. Did it run, and did the call go out?
+select status, return_message, start_time
+from cron.job_run_details order by start_time desc limit 5;
+
+-- 3. What did the function answer? 403 = CRON_SECRET doesn't match the
+--    Vault secret; 404 = the function isn't deployed.
+select created, status_code, content from net._http_response order by created desc limit 5;
+
+-- 4. The task: who owns it, their emails, and what the last try recorded.
+select t.title, t.next_due, t.reminded_for, t.reminder_status,
+       p.name, p.record_type, p.email, p.personal_email
+from public.maintenance_tasks t left join public.people p on p.id = t.owner_id
+where t.active order by t.next_due;
+```
+
+A "SendGrid 403" status usually means the from address
+(`NOTES_FROM`, default no-reply@watershedfoundation.org) isn't on a verified
+SendGrid domain or sender. "sent to …" means SendGrid took it: check spam,
+and SendGrid's Activity feed.

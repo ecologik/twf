@@ -9,6 +9,7 @@ import {
   SUGGESTED_TASKS,
   TASK_COLUMNS,
   addMonths,
+  daysUntil,
   dueState,
   dueText,
   everyLabel,
@@ -88,6 +89,7 @@ export default function MonitoringTab({
   const [doing, setDoing] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [showFinished, setShowFinished] = useState(false)
+  const [sending, setSending] = useState<string | null>(null)
   // Maintenance reserve allocated on the Funding tab (null: none, or funding not set up).
   const [reserve, setReserve] = useState<number | null>(null)
 
@@ -200,6 +202,29 @@ export default function MonitoringTab({
     const { error } = await supabase.from('maintenance_logs').delete().eq('id', l.id)
     if (error) return setError(error.message)
     await removeMaintenancePhotos(l.photo_paths)
+    load()
+  }
+
+  async function sendReminder(t: MaintenanceTask) {
+    if (!t.owner_id) return setError(`“${t.title}” has no owner, so there's nobody to email. Click Edit to pick one.`)
+    setSending(t.id)
+    setError(null)
+    const { data, error } = await supabase.functions.invoke('maintenance-reminders', { body: { task_id: t.id } })
+    setSending(null)
+    if (error) {
+      // The function's own message, when it sent one.
+      let detail = error.message
+      try {
+        const body = await (error as { context?: Response }).context?.json()
+        if (body?.error) detail = body.error
+      } catch {
+        // keep error.message
+      }
+      setError(`Couldn't send the reminder: ${detail}`)
+    } else {
+      const status = (data as { results?: { status: string }[] })?.results?.[0]?.status
+      if (status && !status.startsWith('sent')) setError(`Reminder not sent: ${status}`)
+    }
     load()
   }
 
@@ -410,9 +435,19 @@ export default function MonitoringTab({
                         <span className={`mt-due mt-due-${dueState(t)}`}>{dueText(t)}</span>
                         <span className="muted small">
                           {niceDate(t.next_due)}
-                          {t.reminded_for === t.next_due && t.reminder_status && (
-                            <> · reminder {t.reminder_status === 'sent' ? 'sent' : t.reminder_status}</>
-                          )}
+                        </span>
+                        <span className="muted small mt-reminder">
+                          {reminderText(t)}
+                          {' · '}
+                          <button
+                            type="button"
+                            className="link-button"
+                            disabled={sending === t.id}
+                            onClick={() => sendReminder(t)}
+                            title={t.owner ? `Email ${t.owner.name} about this task now` : 'Pick an owner first'}
+                          >
+                            {sending === t.id ? 'Sending…' : 'Send reminder now'}
+                          </button>
                         </span>
                       </div>
                       <div className="mt-task-actions">
@@ -541,6 +576,16 @@ export default function MonitoringTab({
       </section>
     </div>
   )
+}
+
+/** Where the task's reminder email stands for its current due date. */
+function reminderText(t: MaintenanceTask): string {
+  if (t.reminded_for === t.next_due && t.reminder_status) {
+    const s = t.reminder_status
+    return s.startsWith('sent') ? `Reminder ${s}` : s === 'sending' ? 'Reminder sending' : `Reminder not sent: ${s}`
+  }
+  if (!t.owner_id) return 'No owner, so no reminder'
+  return daysUntil(t.next_due) <= REMIND_DAYS ? 'Reminder goes out at the next 8 AM run' : `Reminder ${REMIND_DAYS} days before`
 }
 
 /** "Mark done": date, notes, actual cost and photos for one visit. */
