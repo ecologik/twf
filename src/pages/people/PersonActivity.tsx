@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../auth/context'
 import { supabase } from '../../lib/supabase'
+import { ReasonChips, ReasonPicker, useReasons } from './reasons'
 
 /** Kinds of activity, in the order the drop-down shows them (mirrors a check in the database). */
 export const ACTIVITY_KINDS = [
@@ -23,9 +24,14 @@ type Activity = {
   author_id: string | null
   author_name: string | null
   created_at: string
+  person_activity_reasons: { reason_id: string }[]
 }
 
-const COLUMNS = 'id, person_id, kind, happened_on, body, author_id, author_name, created_at'
+const COLUMNS = 'id, person_id, kind, happened_on, body, author_id, author_name, created_at, person_activity_reasons(reason_id)'
+
+/** Reason ids on an entry. */
+export const reasonIds = (a: { person_activity_reasons?: { reason_id: string }[] | null }) =>
+  (a.person_activity_reasons ?? []).map((r) => r.reason_id)
 
 /** Today in the browser's time zone, as YYYY-MM-DD. */
 export const today = () => {
@@ -53,6 +59,9 @@ export default function PersonActivity({ personId, onChange }: { personId: strin
   const [kind, setKind] = useState<ActivityKind>('in_person')
   const [date, setDate] = useState(today)
   const [body, setBody] = useState('')
+  const [picked, setPicked] = useState<string[]>([])
+  const [editing, setEditing] = useState<string | null>(null) // entry whose reasons are being changed
+  const { reasons, add: addReason, error: reasonsError } = useReasons()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -79,12 +88,41 @@ export default function PersonActivity({ personId, onChange }: { personId: strin
       .insert({ person_id: personId, kind, happened_on: date, body: body.trim() })
       .select(COLUMNS)
       .single()
+    if (error) {
+      setBusy(false)
+      return setError(error.message)
+    }
+    const entry = { ...(data as Activity), person_activity_reasons: picked.map((reason_id) => ({ reason_id })) }
+    if (picked.length) {
+      const { error: rErr } = await supabase
+        .from('person_activity_reasons')
+        .insert(picked.map((reason_id) => ({ activity_id: entry.id, reason_id })))
+      if (rErr) {
+        entry.person_activity_reasons = []
+        setError(`Entry saved, but its reasons weren't: ${rErr.message}`)
+      }
+    }
     setBusy(false)
-    if (error) return setError(error.message)
-    setItems((prev) => [...(prev ?? []), data as Activity].sort(newestFirst))
+    setItems((prev) => [...(prev ?? []), entry].sort(newestFirst))
     onChange?.()
     setBody('')
+    setPicked([])
     setDate(today())
+  }
+
+  /** Put a reason on, or take it off, an entry that's already logged (saved straight away). */
+  async function toggleReason(a: Activity, reasonId: string) {
+    setError(null)
+    const has = reasonIds(a).includes(reasonId)
+    const { error } = has
+      ? await supabase.from('person_activity_reasons').delete().eq('activity_id', a.id).eq('reason_id', reasonId)
+      : await supabase.from('person_activity_reasons').insert({ activity_id: a.id, reason_id: reasonId })
+    if (error) return setError(error.message)
+    const next = has
+      ? a.person_activity_reasons.filter((r) => r.reason_id !== reasonId)
+      : [...a.person_activity_reasons, { reason_id: reasonId }]
+    setItems((prev) => (prev ?? []).map((x) => (x.id === a.id ? { ...x, person_activity_reasons: next } : x)))
+    onChange?.()
   }
 
   async function remove(a: Activity) {
@@ -123,6 +161,13 @@ export default function PersonActivity({ personId, onChange }: { personId: strin
           placeholder="What happened? e.g. Talked after church about the cover crop cost-share."
           aria-label="What happened"
         />
+        <ReasonPicker
+          reasons={reasons}
+          selected={picked}
+          onToggle={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
+          onAdd={addReason}
+          disabled={busy}
+        />
         <div className="activity-add-row end">
           <span className="muted small">Saved straight away.</span>
           <button type="button" className="primary" onClick={add} disabled={busy || !body.trim()}>
@@ -130,7 +175,7 @@ export default function PersonActivity({ personId, onChange }: { personId: strin
           </button>
         </div>
       </div>
-      {error && <p className="error small">{error}</p>}
+      {(error || reasonsError) && <p className="error small">{error ?? reasonsError}</p>}
       {items === null && !error && <p className="muted small">Loading…</p>}
       {items && items.length === 0 && <p className="muted small">Nothing logged yet.</p>}
       {items && items.length > 0 && (
@@ -141,6 +186,15 @@ export default function PersonActivity({ personId, onChange }: { personId: strin
                 <span className={`activity-kind kind-${a.kind}`}>{kindName(a.kind)}</span>
                 <strong className="small">{longDate(a.happened_on)}</strong>
                 <span className="muted small">· {a.author_name ?? 'Someone'}</span>
+                <ReasonChips reasons={reasons} ids={reasonIds(a)} />
+                <button
+                  type="button"
+                  className="link-button small activity-reasons-edit"
+                  onClick={() => setEditing(editing === a.id ? null : a.id)}
+                  aria-expanded={editing === a.id}
+                >
+                  {editing === a.id ? 'Done' : reasonIds(a).length ? 'Change why' : '+ Why'}
+                </button>
                 {a.author_id && a.author_id === profile?.id && (
                   <button type="button" className="icon-button small-x activity-delete" onClick={() => remove(a)} aria-label="Delete this entry" title="Delete this entry">
                     ×
@@ -148,6 +202,14 @@ export default function PersonActivity({ personId, onChange }: { personId: strin
                 )}
               </div>
               <p className="activity-body">{a.body}</p>
+              {editing === a.id && (
+                <ReasonPicker
+                  reasons={reasons}
+                  selected={reasonIds(a)}
+                  onToggle={(id) => toggleReason(a, id)}
+                  onAdd={addReason}
+                />
+              )}
             </li>
           ))}
         </ul>

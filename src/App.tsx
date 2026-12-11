@@ -18,6 +18,7 @@ const AllProjectsMap = lazy(() => import('./pages/map/AllProjectsMap'))
 const PublicMap = lazy(() => import('./pages/public/PublicMap'))
 const Overview = lazy(() => import('./pages/overview/Overview'))
 const PracticeTypes = lazy(() => import('./pages/admin/PracticeTypes'))
+const Reasons = lazy(() => import('./pages/admin/Reasons'))
 const Stages = lazy(() => import('./pages/admin/Stages'))
 const PeopleList = lazy(() => import('./pages/people/PeopleList'))
 const ContractorList = lazy(() => import('./pages/contractors/ContractorList'))
@@ -44,6 +45,7 @@ function Nav() {
               {isAdmin && <NavLink to="/admin/users">Users</NavLink>}
               {isAdmin && <NavLink to="/admin/practices">Practices</NavLink>}
               {isAdmin && <NavLink to="/admin/stages">Stages</NavLink>}
+              {isAdmin && <NavLink to="/admin/reasons">Reasons</NavLink>}
             </nav>
             <div className="topnav-user">
               {isAdmin && <TagBell email={profile.email} />}
@@ -110,6 +112,7 @@ function App() {
               ))}
               <Route path="/admin/users" element={<RequireRole allow={['admin']}><Users /></RequireRole>} />
               <Route path="/admin/practices" element={<RequireRole allow={['admin']}><PracticeTypes /></RequireRole>} />
+              <Route path="/admin/reasons" element={<RequireRole allow={['admin']}><Reasons /></RequireRole>} />
               <Route path="/admin/stages" element={<RequireRole allow={['admin']}><Stages /></RequireRole>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

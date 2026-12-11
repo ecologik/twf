@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { ACTIVITY_KINDS, kindName, longDate, today, type ActivityKind } from './PersonActivity'
+import { ACTIVITY_KINDS, kindName, longDate, reasonIds, today, type ActivityKind } from './PersonActivity'
+import { ReasonChips, useReasons } from './reasons'
 import { Avatar, usePhotoUrls } from './photos'
 
 type Entry = {
@@ -12,6 +13,7 @@ type Entry = {
   author_name: string | null
   created_at: string
   people: { name: string; photo_path: string | null } | null
+  person_activity_reasons: { reason_id: string }[]
 }
 
 const RANGES = [
@@ -51,6 +53,8 @@ export default function RecentActivity({ refresh, onOpen }: { refresh: number; o
   const [days, setDays] = useState<number>(() => Number(localStorage.getItem(RANGE_KEY) ?? 30))
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== '0')
   const [kind, setKind] = useState<ActivityKind | ''>('')
+  const [reason, setReason] = useState('')
+  const { reasons, reload: reloadReasons } = useReasons()
   const [all, setAll] = useState(false)
   const [entries, setEntries] = useState<Entry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -58,7 +62,7 @@ export default function RecentActivity({ refresh, onOpen }: { refresh: number; o
   useEffect(() => {
     let q = supabase
       .from('person_activities')
-      .select('id, person_id, kind, happened_on, body, author_name, created_at, people(name, photo_path)')
+      .select('id, person_id, kind, happened_on, body, author_name, created_at, people(name, photo_path), person_activity_reasons(reason_id)')
       .order('happened_on', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(MAX)
@@ -69,13 +73,26 @@ export default function RecentActivity({ refresh, onOpen }: { refresh: number; o
       setEntries((data ?? []) as unknown as Entry[])
     })
   }, [days, refresh])
+  // A reason may have been added in a person's panel.
+  useEffect(() => {
+    if (refresh) reloadReasons()
+  }, [refresh, reloadReasons])
 
   const counts = useMemo(() => {
     const m = new Map<string, number>()
     for (const e of entries ?? []) m.set(e.kind, (m.get(e.kind) ?? 0) + 1)
     return m
   }, [entries])
-  const filtered = useMemo(() => (entries ?? []).filter((e) => !kind || e.kind === kind), [entries, kind])
+  const reasonCounts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const e of entries ?? []) for (const id of reasonIds(e)) m.set(id, (m.get(id) ?? 0) + 1)
+    return m
+  }, [entries])
+  const filtered = useMemo(
+    () =>
+      (entries ?? []).filter((e) => (!kind || e.kind === kind) && (!reason || reasonIds(e).includes(reason))),
+    [entries, kind, reason],
+  )
   const shown = all ? filtered : filtered.slice(0, FIRST)
   const photoUrl = usePhotoUrls(shown.map((e) => e.people?.photo_path ?? null))
 
@@ -138,11 +155,29 @@ export default function RecentActivity({ refresh, onOpen }: { refresh: number; o
               ))}
             </div>
           )}
+          {entries && entries.length > 0 && reasons.some((r) => reasonCounts.get(r.id)) && (
+            <div className="pill-row recent-reasons" role="group" aria-label="Filter by reason">
+              <span className="pill-label">Why</span>
+              {reasons
+                .filter((r) => reasonCounts.get(r.id) || reason === r.id)
+                .map((r) => (
+                  <button
+                    type="button"
+                    key={r.id}
+                    className={`pill${reason === r.id ? ' on' : ''}`}
+                    aria-pressed={reason === r.id}
+                    onClick={() => setReason(reason === r.id ? '' : r.id)}
+                  >
+                    {r.name} <span className="pill-count">{reasonCounts.get(r.id) ?? 0}</span>
+                  </button>
+                ))}
+            </div>
+          )}
           {entries && filtered.length === 0 && (
             <p className="muted small">
               {entries.length === 0
                 ? `Nothing logged ${days ? `in the ${range.label.toLowerCase()}` : 'yet'}. Open a person and use their Activity log.`
-                : 'Nothing of that kind in this range.'}
+                : 'Nothing like that in this range.'}
             </p>
           )}
           {shown.length > 0 && (
@@ -155,6 +190,7 @@ export default function RecentActivity({ refresh, onOpen }: { refresh: number; o
                       <span className="recent-meta">
                         <strong>{e.people?.name ?? 'Unknown'}</strong>
                         <span className={`activity-kind kind-${e.kind}`}>{kindName(e.kind)}</span>
+                        <ReasonChips reasons={reasons} ids={reasonIds(e)} />
                         <span className="muted small">
                           {whenText(e.happened_on)} · {e.author_name ?? 'Someone'}
                         </span>

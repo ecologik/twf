@@ -8,6 +8,7 @@ import RecentActivity from './RecentActivity'
 import { PersonFlags } from './flags'
 import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
 import { Avatar, usePhotoUrls } from './photos'
+import { ReasonChips, useReasons } from './reasons'
 import {
   PERSON_COLUMNS,
   RECORD_TYPES,
@@ -27,6 +28,7 @@ const LIST_COLUMNS: ColumnDef[] = [
   { id: 'address', label: 'Address' },
   { id: 'projects', label: 'Projects' },
   { id: 'roles', label: 'Roles held' },
+  { id: 'reasons', label: 'Why we spoke' },
   { id: 'w9', label: 'W-9' },
   { id: 'contact', label: 'Contact' },
   { id: 'mobile', label: 'Mobile phone', default: false },
@@ -44,12 +46,26 @@ export default function PeopleList() {
   const [type, setType] = useState<RecordType | ''>('') // '' = all
   const [search, setSearch] = useState('')
   const [activityTick, setActivityTick] = useState(0)
+  const { reasons, reload: reloadReasons } = useReasons()
+  const [tags, setTags] = useState<{ reason_id: string; person_activities: { person_id: string } | null }[]>([])
   const [companies, setCompanies] = useState<Company[]>([])
   const [links, setLinks] = useState<Pick<ProjectPerson, 'project_id' | 'person_id' | 'role'>[]>([])
   // The side panel: a person's id, 'new', or closed. Kept in ?person= so a project page can link here.
   const [params, setParams] = useSearchParams()
   const open = params.get('person')
-  const setOpen = (v: string | null) => setParams(v ? { person: v } : {}, { replace: true })
+  const reason = params.get('reason') ?? '' // '' = any; kept in ?reason= so a filtered list can be shared
+  const setParam = (key: string, v: string | null) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (v) next.set(key, v)
+        else next.delete(key)
+        return next
+      },
+      { replace: true },
+    )
+  const setOpen = (v: string | null) => setParam('person', v)
+  const setReason = (v: string) => setParam('reason', v || null)
 
   useEffect(() => {
     supabase
@@ -70,6 +86,32 @@ export default function PeopleList() {
       .select('project_id, person_id, role')
       .then(({ data }) => setLinks((data ?? []) as typeof links))
   }, [])
+
+  // Reasons on everyone's Activity log entries, for the "Why we spoke" filter and column.
+  useEffect(() => {
+    supabase
+      .from('person_activity_reasons')
+      .select('reason_id, person_activities(person_id)')
+      .then(({ data }) => setTags((data ?? []) as unknown as typeof tags))
+    if (activityTick) reloadReasons()
+  }, [activityTick, reloadReasons])
+
+  /** Per person: the reasons on any of their log entries. */
+  const personReasons = useMemo(() => {
+    const m = new Map<string, Set<string>>()
+    for (const t of tags) {
+      const id = t.person_activities?.person_id
+      if (!id) continue
+      if (!m.has(id)) m.set(id, new Set())
+      m.get(id)!.add(t.reason_id)
+    }
+    return m
+  }, [tags])
+  const reasonPeople = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const set of personReasons.values()) for (const r of set) m.set(r, (m.get(r) ?? 0) + 1)
+    return m
+  }, [personReasons])
 
   /** Per person: how many projects, and which roles they hold (in role order). */
   const onProjects = useMemo(() => {
@@ -96,6 +138,7 @@ export default function PeopleList() {
     const order = new Map(RECORD_TYPES.map((t, i) => [t.id as string, i]))
     return (people ?? [])
       .filter((p) => !type || p.record_type === type)
+      .filter((p) => !reason || personReasons.get(p.id)?.has(reason))
       .filter(
         (p) =>
           !q ||
@@ -103,7 +146,7 @@ export default function PeopleList() {
             .some((v) => v?.toLowerCase().includes(q)),
       )
       .sort((a, b) => (order.get(a.record_type)! - order.get(b.record_type)!) || a.name.localeCompare(b.name))
-  }, [people, type, search, companyName])
+  }, [people, type, search, companyName, reason, personReasons])
 
   const missingW9 = useMemo(() => (people ?? []).filter((p) => needsW9(p) && !p.w9_drive_file_id).length, [people])
   const photoUrl = usePhotoUrls((people ?? []).map((p) => p.photo_path))
@@ -189,6 +232,17 @@ export default function PeopleList() {
               </button>
             ))}
           </div>
+          <label className="reason-filter">
+            <span className="muted small">Why we spoke</span>
+            <select value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Filter by why we spoke">
+              <option value="">Any reason</option>
+              {reasons.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} ({reasonPeople.get(r.id) ?? 0})
+                </option>
+              ))}
+            </select>
+          </label>
           {missingW9 > 0 && (
             <span className="muted small">
               {missingW9} without a W-9
@@ -201,7 +255,10 @@ export default function PeopleList() {
         people.length === 0 ? (
           <p className="muted">No people yet. Add the first one, or run the sample data in supabase/seed/fake_people.sql.</p>
         ) : shown.length === 0 ? (
-          <p className="muted">Nobody matches.</p>
+          <p className="muted">
+            Nobody matches.
+            {reason && ' The reason filter looks at everyone\'s Activity log: tag entries with a reason to have them show up here.'}
+          </p>
         ) : (
           <table className="list people-table">
             <thead>
@@ -212,6 +269,7 @@ export default function PeopleList() {
                 {show('address') && <th>Address</th>}
                 {show('projects') && <th className="num">Projects</th>}
                 {show('roles') && <th>Roles held</th>}
+                {show('reasons') && <th>Why we spoke</th>}
                 {show('w9') && <th>W-9</th>}
                 {show('contact') && <th>Contact</th>}
                 {show('mobile') && <th>Mobile phone</th>}
@@ -286,6 +344,11 @@ export default function PeopleList() {
                         <span key={r.id} className={`role-chip role-${r.id}`}>{roleName(r.id)}</span>
                       ))}
                     </span>
+                  </td>
+                  )}
+                  {show('reasons') && (
+                  <td>
+                    <ReasonChips reasons={reasons} ids={[...(personReasons.get(p.id) ?? [])]} />
                   </td>
                   )}
                   {show('w9') && (
