@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabase'
 
 export type PracticeType = { id: string; name: string; color: string; sort_order: number }
@@ -48,4 +48,34 @@ export function slugify(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
+}
+
+/** public.project_practices rows of one project (see PracticesCard). */
+export type ProjectPracticeRow = {
+  practice_type: string
+  picked: boolean
+  from_load_model: boolean
+  from_map: boolean
+  is_primary: boolean
+}
+
+/** One project's practices, main practice first, then in the admin list's order. */
+export function useProjectPractices(projectId: string) {
+  const { types } = usePracticeTypes()
+  const [rows, setRows] = useState<ProjectPracticeRow[] | null>(null)
+  const reload = useCallback(async () => {
+    const { data } = await supabase
+      .from('project_practices')
+      .select('practice_type, picked, from_load_model, from_map, is_primary')
+      .eq('project_id', projectId)
+    setRows((data ?? []) as ProjectPracticeRow[])
+  }, [projectId])
+  useEffect(() => {
+    reload()
+  }, [reload])
+  const order = new Map(types.map((t, i) => [t.id, i]))
+  const sorted = (rows ?? [])
+    .filter((r) => order.has(r.practice_type))
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || order.get(a.practice_type)! - order.get(b.practice_type)!)
+  return { types, rows: rows ? sorted : null, reload }
 }

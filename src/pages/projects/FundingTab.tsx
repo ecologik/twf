@@ -21,6 +21,8 @@ import {
 } from '../funding/data'
 import { SourceTag } from '../funding/parts'
 import FundingPie, { ONE_OFF_COLORS, type PieSlice } from './FundingPie'
+import PracticeMoney from './PracticeMoney'
+import { useProjectPractices } from '../../lib/practices'
 
 /**
  * A project's Funding tab: how much it gets from each source's budget
@@ -65,6 +67,12 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   const [spentOn, setSpentOn] = useState(todayIso())
   const [spendAmount, setSpendAmount] = useState('')
   const [spendWhat, setSpendWhat] = useState('')
+  const [spendPractice, setSpendPractice] = useState('')
+
+  // The project's practices (Overview tab), for Money by practice and tagging payments.
+  const practices = useProjectPractices(projectId)
+  const practiceRows = practices.rows ?? []
+  const typeById = useMemo(() => new Map(practices.types.map((t) => [t.id, t])), [practices.types])
 
   const sources = useMemo(() => data?.sources ?? [], [data])
   const sourceById = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources])
@@ -225,6 +233,8 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     setSpentOn(todayIso())
     setSpendAmount('')
     setSpendWhat('')
+    const main = practiceRows.find((p) => p.is_primary) ?? (practiceRows.length === 1 ? practiceRows[0] : null)
+    setSpendPractice(main?.practice_type ?? '')
     setSpending(true)
     setMsg(null)
   }
@@ -235,12 +245,47 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     if (!spendBudget) return setMsg('Pick which funding it was paid from.')
     if (n == null || n <= 0) return setMsg('Enter how much was spent.')
     const [kind, id] = [spendBudget.slice(0, 1), spendBudget.slice(2)]
-    const line = { spent_on: spentOn, amount: n, description: spendWhat.trim() || null }
+    const line = { spent_on: spentOn, amount: n, description: spendWhat.trim() || null, practice_type: spendPractice || null }
     run(
       kind === 'o'
         ? supabase.from('project_other_spending').insert({ other_funding_id: id, ...line })
         : supabase.from('funding_spending').insert({ budget_id: id, project_id: projectId, ...line }),
       () => setSpending(false),
+    )
+  }
+
+  function setLinePractice(s: FundingSpend | OtherSpend, practice: string) {
+    run(
+      supabase
+        .from('other_funding_id' in s ? 'project_other_spending' : 'funding_spending')
+        .update({ practice_type: practice || null })
+        .eq('id', s.id),
+    )
+  }
+
+  /** Practice picker on a payment: the project's practices, plus its current one if that has left. */
+  const linePractice = (s: FundingSpend | OtherSpend) => {
+    const ids = practiceRows.map((p) => p.practice_type)
+    if (s.practice_type && !ids.includes(s.practice_type)) ids.push(s.practice_type)
+    const t = s.practice_type ? typeById.get(s.practice_type) : null
+    return (
+      <span className="pm-line">
+        {t && <span className="dot" style={{ background: t.color }} />}
+        <select
+          className={`pm-line-select${s.practice_type ? '' : ' unset'}`}
+          value={s.practice_type ?? ''}
+          onChange={(e) => setLinePractice(s, e.target.value)}
+          disabled={busy}
+          aria-label="Practice this was spent on"
+        >
+          <option value="">No practice</option>
+          {ids.map((id) => (
+            <option key={id} value={id}>
+              {typeById.get(id)?.name ?? id}
+            </option>
+          ))}
+        </select>
+      </span>
     )
   }
 
@@ -602,6 +647,10 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
         )}
       </section>
 
+      {practices.rows && (
+        <PracticeMoney projectId={projectId} value={value} lines={log} types={practices.types} practices={practiceRows} />
+      )}
+
       <section className="card mt-card">
         <div className="mt-head">
           <h2 className="card-title">Spending on this project</h2>
@@ -651,6 +700,17 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
               What for
               <input value={spendWhat} onChange={(e) => setSpendWhat(e.target.value)} maxLength={500} placeholder="Contractor invoice #1042, seed mix…" />
             </label>
+            <label>
+              Practice
+              <select value={spendPractice} onChange={(e) => setSpendPractice(e.target.value)}>
+                <option value="">{practiceRows.length ? 'No practice' : 'No practices yet'}</option>
+                {practiceRows.map((p) => (
+                  <option key={p.practice_type} value={p.practice_type}>
+                    {typeById.get(p.practice_type)?.name ?? p.practice_type}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button type="submit" className="primary" disabled={busy}>
               {busy ? 'Saving…' : 'Save'}
             </button>
@@ -662,7 +722,7 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
         {log.length === 0 ? (
           <p className="muted small">Nothing spent yet.</p>
         ) : (
-          <ul className="fund-log">
+          <ul className="fund-log pm-log">
             {log.map((s) => {
               if ('other_funding_id' in s) {
                 const o = others.find((x) => x.id === s.other_funding_id)
@@ -674,6 +734,7 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
                       {s.description && <span className="small"> · {s.description}</span>}
                       {s.author_name && <span className="muted small"> · {s.author_name}</span>}
                     </span>
+                    {linePractice(s)}
                     <span className="mono fund-log-amount">{money(s.amount)}</span>
                     <button type="button" className="icon-button small-x" title="Remove" aria-label="Remove this spending" onClick={() => removeSpend(s)}>
                       ×
@@ -691,6 +752,7 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
                     {s.description && <span className="small"> · {s.description}</span>}
                     {s.author_name && <span className="muted small"> · {s.author_name}</span>}
                   </span>
+                  {linePractice(s)}
                   <span className="mono fund-log-amount">{money(s.amount)}</span>
                   <button type="button" className="icon-button small-x" title="Remove" aria-label="Remove this spending" onClick={() => removeSpend(s)}>
                     ×

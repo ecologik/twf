@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { FundingData, FundingSpend } from './data'
 import { money, niceDate } from './data'
 import { SourceTag } from './parts'
+import { usePracticeTypes } from '../../lib/practices'
 
 const FIRST = 20
 
@@ -25,6 +26,8 @@ export default function SpendingLog({
 }) {
   const [filter, setFilter] = useState<'all' | 'projects' | 'other'>('all')
   const [all, setAll] = useState(false)
+  const { types } = usePracticeTypes()
+  const practiceById = new Map(types.map((t) => [t.id, t]))
   const budgetById = new Map(data.budgets.map((b) => [b.id, b]))
   const sourceById = new Map(data.sources.map((s) => [s.id, s]))
   const shown = items.filter((s) => (filter === 'all' ? true : filter === 'projects' ? !!s.project_id : !s.project_id))
@@ -72,6 +75,13 @@ export default function SpendingLog({
                     <Link to={`/projects/${s.project_id}?tab=funding`}>{projectNames.get(s.project_id) ?? 'Project'}</Link>
                   ) : (
                     <span className="fund-offproject">Not on a project</span>
+                  )}
+                  {s.practice_type && practiceById.has(s.practice_type) && (
+                    <span className="type-tag small pm-log-tag">
+                      {' · '}
+                      <span className="swatch" style={{ background: practiceById.get(s.practice_type)!.color }} />
+                      {practiceById.get(s.practice_type)!.name}
+                    </span>
                   )}
                   {s.description && <span className="small"> · {s.description}</span>}
                   {s.author_name && <span className="muted small"> · {s.author_name}</span>}

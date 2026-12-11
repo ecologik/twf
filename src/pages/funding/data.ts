@@ -45,6 +45,8 @@ export type FundingSpend = {
   spent_on: string
   amount: number
   description: string | null
+  /** practice_types id it was spent on; null = not put against a practice. */
+  practice_type: string | null
   author_id: string | null
   author_name: string | null
   created_at: string
@@ -74,6 +76,8 @@ export type OtherSpend = {
   spent_on: string
   amount: number
   description: string | null
+  /** practice_types id it was spent on; null = not put against a practice. */
+  practice_type: string | null
   author_name: string | null
   created_at: string
 }
@@ -89,7 +93,7 @@ export type OtherKind = (typeof OTHER_KINDS)[number]['id']
 export const otherKindLabel = (k: string) => OTHER_KINDS.find((x) => x.id === k)?.label ?? k
 
 export const OTHER_COLUMNS = 'id, project_id, name, kind, amount, note, created_at'
-export const OTHER_SPEND_COLUMNS = 'id, other_funding_id, spent_on, amount, description, author_name, created_at'
+export const OTHER_SPEND_COLUMNS = 'id, other_funding_id, spent_on, amount, description, practice_type, author_name, created_at'
 
 /**
  * A project's one-off funding and its spending. `missing` is true when the
@@ -138,7 +142,7 @@ export function useOtherFunding(projectId: string) {
 export const SOURCE_COLUMNS = 'id, code, name, funder, color, report_cycle, notes, sort_order, active'
 export const BUDGET_COLUMNS = 'id, source_id, label, starts_on, ends_on, amount, notes'
 export const ALLOCATION_COLUMNS = 'id, project_id, budget_id, amount, is_reserve, note, created_at'
-export const SPEND_COLUMNS = 'id, budget_id, project_id, spent_on, amount, description, author_id, author_name, created_at'
+export const SPEND_COLUMNS = 'id, budget_id, project_id, spent_on, amount, description, practice_type, author_id, author_name, created_at'
 
 export const REPORT_CYCLES = ['Monthly', 'Quarterly', 'Semi-annual', 'Annual']
 
