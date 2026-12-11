@@ -27,6 +27,7 @@ const FundingList = lazy(() => import('./pages/funding/FundingList'))
 const SourcePage = lazy(() => import('./pages/funding/SourcePage'))
 import { SECTIONS } from './nav/sections'
 import TagBell from './nav/TagBell'
+import SettingsMenu from './nav/SettingsMenu'
 
 function Nav() {
   const { profile, signOut } = useAuth()
@@ -42,10 +43,8 @@ function Nav() {
           <>
             <nav className="topnav-links">
               {isAdmin && <NavLink to="/" end>Home</NavLink>}
-              {isAdmin && <NavLink to="/admin/users">Users</NavLink>}
-              {isAdmin && <NavLink to="/admin/practices">Practices</NavLink>}
-              {isAdmin && <NavLink to="/admin/stages">Stages</NavLink>}
-              {isAdmin && <NavLink to="/admin/reasons">Reasons</NavLink>}
+              {isAdmin && <NavLink to="/programs">Programs</NavLink>}
+              {isAdmin && <SettingsMenu />}
             </nav>
             <div className="topnav-user">
               {isAdmin && <TagBell email={profile.email} />}
