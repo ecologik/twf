@@ -48,7 +48,7 @@ export default function ProjectList() {
   const [huc, setHuc] = useState('')
   const [filling, setFilling] = useState<string | null>(null)
   const { types } = usePracticeTypes()
-  const [loadTypes, setLoadTypes] = useState<{ project_id: string; practice_type: string | null }[]>([])
+  const [practiceRows, setPracticeRows] = useState<{ project_id: string; practice_type: string; is_primary: boolean }[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set()) // practice type pills; empty = all
   const [stages, setStages] = useState<Set<string>>(new Set()) // stage pills (lower-case names); empty = all
   const stageLists = useStages()
@@ -67,9 +67,9 @@ export default function ProjectList() {
         else setProjects((data ?? []) as Project[])
       })
     supabase
-      .from('load_model_entries')
-      .select('project_id, practice_type')
-      .then(({ data }) => setLoadTypes(data ?? []))
+      .from('project_practices')
+      .select('project_id, practice_type, is_primary')
+      .then(({ data }) => setPracticeRows(data ?? []))
     supabase
       .from('programs')
       .select('id, name')
@@ -77,22 +77,24 @@ export default function ProjectList() {
   }, [])
 
   /**
-   * A project's types: the practice types of the shapes on its Map tab and of
-   * its load model entries, in the admin list's order.
+   * A project's types: its practices (project_practices: from the load model,
+   * the Map tab or picked on Overview), main practice first, then in the admin
+   * list's order.
    */
   const typesOf = useMemo(() => {
-    const m = new Map<string, Set<string>>()
-    const add = (id: string, t: unknown) => {
-      if (typeof t !== 'string' || !t) return
-      if (!m.has(id)) m.set(id, new Set())
-      m.get(id)!.add(t)
+    const m = new Map<string, string[]>()
+    const primary = new Set<string>()
+    for (const r of practiceRows) {
+      if (!m.has(r.project_id)) m.set(r.project_id, [])
+      m.get(r.project_id)!.push(r.practice_type)
+      if (r.is_primary) primary.add(`${r.project_id}|${r.practice_type}`)
     }
-    for (const p of projects ?? []) for (const f of p.map_shapes?.features ?? []) add(p.id, f.properties?.practice)
-    for (const l of loadTypes) add(l.project_id, l.practice_type)
     const order = new Map(types.map((t, i) => [t.id, i]))
     return (id: string) =>
-      [...(m.get(id) ?? [])].filter((t) => order.has(t)).sort((a, b) => order.get(a)! - order.get(b)!)
-  }, [projects, loadTypes, types])
+      (m.get(id) ?? [])
+        .filter((t) => order.has(t))
+        .sort((a, b) => Number(primary.has(`${id}|${b}`)) - Number(primary.has(`${id}|${a}`)) || order.get(a)! - order.get(b)!)
+  }, [practiceRows, types])
 
   /** Pills: each type that some project in the watershed has, plus "No type yet". */
   const inWatershed = useMemo(() => (projects ?? []).filter((p) => matchesHuc(p, huc)), [projects, huc])

@@ -191,6 +191,7 @@ function QuarterChart({ bars, sources }: { bars: QuarterBar[]; sources: FundingS
 export default function Overview() {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [loads, setLoads] = useState<Load[]>([])
+  const [practiceProjects, setPracticeProjects] = useState<Set<string>>(new Set())
   const [tasks, setTasks] = useState<MaintenanceTask[]>([])
   const [error, setError] = useState<string | null>(null)
   const [metric, setMetric] = useState<Metric>('sed')
@@ -215,6 +216,10 @@ export default function Overview() {
         if (error) setError(error.message)
         else setLoads((data ?? []) as Load[])
       })
+    supabase
+      .from('project_practices')
+      .select('project_id')
+      .then(({ data }) => setPracticeProjects(new Set((data ?? []).map((r) => r.project_id as string))))
     // Missing table (migration not run yet) just leaves the card empty.
     supabase
       .from('maintenance_tasks')
@@ -398,7 +403,7 @@ export default function Overview() {
     const items: { key: string; title: string; detail: string; to: string }[] = []
     const noPin = list.filter((p) => p.latitude == null || p.longitude == null)
     const noHuc = list.filter((p) => p.latitude != null && p.longitude != null && !p.huc10)
-    const withType = new Set<string>()
+    const withType = new Set<string>(practiceProjects)
     for (const p of list) for (const f of p.map_shapes?.features ?? []) if (f.properties?.practice) withType.add(p.id)
     for (const l of loads) if (l.practice_type) withType.add(l.project_id)
     const noType = list.filter((p) => !withType.has(p.id))
@@ -423,13 +428,13 @@ export default function Overview() {
     if (noHuc.length)
       items.push({ key: 'huc', title: `${noHuc.length} ${noHuc.length === 1 ? 'project has' : 'projects have'} no watershed yet`, detail: 'Use "Look up watersheds" on the Projects list.', to: '/projects' })
     if (noType.length)
-      items.push({ key: 'type', title: `${noType.length} ${noType.length === 1 ? 'project has' : 'projects have'} no practice type`, detail: `Draw and tag shapes on the Map tab, or tag load model entries. ${names(noType)}`, to: one(noType) })
+      items.push({ key: 'type', title: `${noType.length} ${noType.length === 1 ? 'project has' : 'projects have'} no practice type`, detail: `Pick practices on the project's Overview, tag shapes on the Map tab, or tag load model entries. ${names(noType)}`, to: one(noType) })
     if (stats.untaggedShapes)
       items.push({ key: 'shape', title: `${stats.untaggedShapes} map ${stats.untaggedShapes === 1 ? 'shape has' : 'shapes have'} no practice`, detail: 'Their acres and feet count in the totals but not under any practice type.', to: '/map' })
     if (stats.untaggedLoads)
       items.push({ key: 'load', title: `${stats.untaggedLoads} load model ${stats.untaggedLoads === 1 ? 'entry has' : 'entries have'} no map practice type`, detail: 'Pick one on the project\'s Load model tab.', to: '/projects' })
     return items
-  }, [list, loads, tasks, stageLists, stats.untaggedShapes, stats.untaggedLoads, fund])
+  }, [list, loads, practiceProjects, tasks, stageLists, stats.untaggedShapes, stats.untaggedLoads, fund])
 
   /** Newest changes: projects added or edited, load model imports (grouped per project and day). */
   const activity = useMemo(() => {
