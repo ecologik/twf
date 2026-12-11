@@ -18,6 +18,9 @@
 //   { action: 'clear-cover', projectId }  removes the cover -> { cover_path: null }
 //   { action: 'save-map', folderId, name, png }   png is base64; saves it in the
 //     folder's "Maps" sub-folder (made if missing) -> { file: { id, name, url } }
+//   { action: 'save-invoice', folderId, name, mimeType, data }   data is base64
+//     (PDF, image, Word/Excel); saves it in the folder's "Invoices" sub-folder
+//     (made if missing) -> { file: { id, name, url } }
 //   { action: 'maps', folderId }   the Maps sub-folder and its newest images
 //     -> { folder: { id, url } | null, files: [{ id, name, url, modified, thumb }] }
 //
@@ -218,10 +221,10 @@ async function drivePost(url: string, init: { body: BodyInit; contentType: strin
   return body
 }
 
-/** Saves a PNG into `<folder>/Maps`, making the Maps folder if it isn't there. */
-async function findMaps(folderId: string): Promise<string | undefined> {
+/** A named sub-folder of a project folder (Maps, Invoices), if it is there. */
+async function findSub(folderId: string, sub: string): Promise<string | undefined> {
   const found = await drive('files', {
-    q: `'${folderId}' in parents and name = 'Maps' and mimeType = '${FOLDER}' and trashed = false`,
+    q: `'${folderId}' in parents and name = '${sub}' and mimeType = '${FOLDER}' and trashed = false`,
     fields: 'files(id)',
     includeItemsFromAllDrives: 'true',
   })
@@ -232,7 +235,7 @@ async function findMaps(folderId: string): Promise<string | undefined> {
 async function listMaps(folderId: string, root: string) {
   const folder = await getFile(folderId)
   if (folder.mimeType !== FOLDER || !(await insideRoot(folder, root))) return json({ folder: null, files: [] })
-  const mapsId = await findMaps(folderId)
+  const mapsId = await findSub(folderId, 'Maps')
   if (!mapsId) return json({ folder: null, files: [] })
   const page = await drive('files', {
     q: `'${mapsId}' in parents and mimeType contains 'image/' and trashed = false`,
@@ -252,30 +255,31 @@ async function listMaps(folderId: string, root: string) {
   return json({ folder: { id: mapsId, url: `https://drive.google.com/drive/folders/${mapsId}` }, files })
 }
 
-async function saveMap(folderId: string, name: string, b64: string, root: string) {
+/** Uploads a file into `<project folder>/<sub>`, making the sub-folder if it isn't there. */
+async function saveToSub(folderId: string, sub: string, name: string, mimeType: string, b64: string, root: string) {
   const folder = await getFile(folderId)
   if (folder.mimeType !== FOLDER) return json({ error: "The project's Drive link isn't a folder." }, 400)
   if (!(await insideRoot(folder, root))) {
-    return json({ error: "The project's Drive folder is outside TWF's projects folder, so the map wasn't saved there." }, 403)
+    return json({ error: "The project's Drive folder is outside TWF's projects folder, so nothing was saved there." }, 403)
   }
 
-  let mapsId = await findMaps(folderId)
-  if (!mapsId) {
-    mapsId = (
+  let subId = await findSub(folderId, sub)
+  if (!subId) {
+    subId = (
       await drivePost(`${DRIVE}/files?supportsAllDrives=true&fields=id`, {
         contentType: 'application/json',
-        body: JSON.stringify({ name: 'Maps', mimeType: FOLDER, parents: [folderId] }),
+        body: JSON.stringify({ name: sub, mimeType: FOLDER, parents: [folderId] }),
       })
     ).id
   }
 
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
   const boundary = 'twf' + crypto.randomUUID()
-  const meta = JSON.stringify({ name, mimeType: 'image/png', parents: [mapsId] })
+  const meta = JSON.stringify({ name, mimeType, parents: [subId] })
   const enc = new TextEncoder()
   const body = new Blob([
     enc.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n`),
-    enc.encode(`--${boundary}\r\nContent-Type: image/png\r\n\r\n`),
+    enc.encode(`--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
     bytes,
     enc.encode(`\r\n--${boundary}--`),
   ])
@@ -285,6 +289,19 @@ async function saveMap(folderId: string, name: string, b64: string, root: string
   )
   return json({ file: { id: file.id, name: file.name, url: file.webViewLink } })
 }
+
+/** Invoice file types staff can attach (PDF, images, Word, Excel). */
+const INVOICE_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/heic',
+  'image/webp',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]
 
 /** Copies a Drive image into the project-covers bucket and points the project at it. */
 async function setCover(projectId: string, fileId: string | null, root: string) {
@@ -443,15 +460,18 @@ Deno.serve(async (req) => {
     }
   }
 
-  if (body.action === 'save-map') {
+  if (body.action === 'save-map' || body.action === 'save-invoice') {
+    const invoice = body.action === 'save-invoice'
     const folderId = String(body.folderId ?? '')
-    const name = String(body.name ?? '').replace(/[\\/:*?"<>|\n\r]/g, '-').slice(0, 120)
-    const png = String(body.png ?? '')
+    const name = String(body.name ?? '').replace(/[\\/:*?"<>|\n\r]/g, '-').slice(0, 160)
+    const data = String((invoice ? body.data : body.png) ?? '')
+    const mimeType = invoice ? String(body.mimeType ?? '') : 'image/png'
     if (!ID.test(folderId)) return json({ error: 'Bad folder ID.' }, 400)
-    if (!name.endsWith('.png') || !png) return json({ error: 'Missing image.' }, 400)
-    if (png.length > 20_000_000) return json({ error: 'That image is too large to save to Drive.' }, 413)
+    if (!data || !name || (!invoice && !name.endsWith('.png'))) return json({ error: 'Missing file.' }, 400)
+    if (invoice && !INVOICE_TYPES.includes(mimeType)) return json({ error: 'Attach a PDF, a photo, or a Word or Excel file.' }, 415)
+    if (data.length > 20_000_000) return json({ error: 'That file is too large to save to Drive (15 MB at most).' }, 413)
     try {
-      return await saveMap(folderId, name, png, root)
+      return await saveToSub(folderId, invoice ? 'Invoices' : 'Maps', name, mimeType, data, root)
     } catch (e) {
       const status = (e as { status?: number }).status
       if (status === 403) {

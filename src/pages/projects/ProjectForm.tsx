@@ -371,7 +371,7 @@ export default function ProjectForm() {
       ) : tab === 'people' && id ? (
         <PeopleTab projectId={id} onCount={setPeopleCount} />
       ) : tab === 'funding' && id ? (
-        <FundingTab projectId={id} onCount={setFundingCount} />
+        <FundingTab projectId={id} driveFolderId={folderId} onCount={setFundingCount} />
       ) : tab === 'notes' && id ? (
         <NotesTab projectId={id} onCount={setNotesCount} />
       ) : tab !== 'overview' && tab !== 'monitoring' ? (

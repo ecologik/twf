@@ -1208,3 +1208,5 @@ select.pm-line-select.unset { color: var(--muted); border-style: dashed; }
 }
 .pm-log-tag { display: inline-flex; font-size: 0.85rem; }
 .pm-x { width: 2rem; text-align: right; }
+.fund-invoice-pick input[type='file'] { font-size: 0.82rem; max-width: 15rem; }
+a.fund-invoice { white-space: nowrap; }
