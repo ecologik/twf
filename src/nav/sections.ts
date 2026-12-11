@@ -11,7 +11,7 @@ export type Section = {
 
 /**
  * Sections in the grey second row (daily work), in order. A divider goes before `Board`.
- * Programs and the setup lists (Users, Practices, Stages, Reasons) are in the navy top bar.
+ * The setup lists (Programs, Users, Practices, Stages, Reasons) are under Settings in the navy top bar.
  */
 export const SECTIONS: Section[] = [
   { path: '/', label: 'Overview', roles: ['admin'], blurb: 'Projects, practices, load reductions and funding, rolled up.' },

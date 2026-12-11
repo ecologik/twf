@@ -43,7 +43,6 @@ function Nav() {
           <>
             <nav className="topnav-links">
               {isAdmin && <NavLink to="/" end>Home</NavLink>}
-              {isAdmin && <NavLink to="/programs">Programs</NavLink>}
               {isAdmin && <SettingsMenu />}
             </nav>
             <div className="topnav-user">
