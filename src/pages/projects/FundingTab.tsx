@@ -17,6 +17,7 @@ import {
   type FundingSpend,
   type OtherFunding,
   type OtherKind,
+  type OtherSpend,
 } from '../funding/data'
 import { SourceTag } from '../funding/parts'
 import FundingPie, { ONE_OFF_COLORS, type PieSlice } from './FundingPie'
@@ -56,7 +57,6 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   const [oName, setOName] = useState('')
   const [oKind, setOKind] = useState<OtherKind>('cost_share')
   const [oAmount, setOAmount] = useState('')
-  const [oSpent, setOSpent] = useState('')
   const [oNote, setONote] = useState('')
 
   // Record spending
@@ -170,7 +170,6 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     setOName(o?.name ?? '')
     setOKind(o?.kind ?? 'cost_share')
     setOAmount(o ? String(o.amount) : '')
-    setOSpent(o && o.spent ? String(o.spent) : '')
     setONote(o?.note ?? '')
     setAdding(false)
     setMsg(null)
@@ -179,11 +178,9 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   function saveOther(e?: FormEvent) {
     e?.preventDefault()
     const n = parseMoney(oAmount)
-    const sp = oSpent.trim() ? parseMoney(oSpent) : 0
     if (!oName.trim()) return setMsg('Say who or what the funding is from.')
     if (n == null || n < 0) return setMsg('Enter an amount.')
-    if (sp == null || sp < 0) return setMsg('Enter how much has been spent, or leave it blank.')
-    const row = { name: oName.trim(), kind: oKind, amount: n, spent: sp, note: oNote.trim() || null }
+    const row = { name: oName.trim(), kind: oKind, amount: n, note: oNote.trim() || null }
     run(
       otherForm === 'new'
         ? supabase.from('project_other_funding').insert({ project_id: projectId, ...row })
@@ -193,7 +190,7 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   }
 
   function removeOther(o: OtherFunding) {
-    if (!confirm(`Take ${o.name} (${money(o.amount)}) off this project?`)) return
+    if (!confirm(`Take ${o.name} (${money(o.amount)}) off this project?${o.spent ? ` Its ${money(o.spent)} of spending goes too.` : ''}`)) return
     run(supabase.from('project_other_funding').delete().eq('id', o.id))
   }
 
@@ -223,7 +220,8 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   }
 
   function startSpend() {
-    setSpendBudget(rows.find((r) => r.allocs.length)?.budget.id ?? '')
+    const first = rows.find((r) => r.allocs.length)
+    setSpendBudget(first ? `b:${first.budget.id}` : others[0] ? `o:${others[0].id}` : '')
     setSpentOn(todayIso())
     setSpendAmount('')
     setSpendWhat('')
@@ -236,17 +234,19 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     const n = parseMoney(spendAmount)
     if (!spendBudget) return setMsg('Pick which funding it was paid from.')
     if (n == null || n <= 0) return setMsg('Enter how much was spent.')
+    const [kind, id] = [spendBudget.slice(0, 1), spendBudget.slice(2)]
+    const line = { spent_on: spentOn, amount: n, description: spendWhat.trim() || null }
     run(
-      supabase
-        .from('funding_spending')
-        .insert({ budget_id: spendBudget, project_id: projectId, spent_on: spentOn, amount: n, description: spendWhat.trim() || null }),
+      kind === 'o'
+        ? supabase.from('project_other_spending').insert({ other_funding_id: id, ...line })
+        : supabase.from('funding_spending').insert({ budget_id: id, project_id: projectId, ...line }),
       () => setSpending(false),
     )
   }
 
-  function removeSpend(s: FundingSpend) {
+  function removeSpend(s: FundingSpend | OtherSpend) {
     if (!confirm(`Remove ${money(s.amount)} spent on ${niceDate(s.spent_on)}?`)) return
-    run(supabase.from('funding_spending').delete().eq('id', s.id))
+    run(supabase.from('other_funding_id' in s ? 'project_other_spending' : 'funding_spending').delete().eq('id', s.id))
   }
 
   if (error) return <p className="error">Couldn't load funding: {error}</p>
@@ -254,6 +254,10 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
 
   const pickedBudget = budgetById.get(budgetId)
   const pickedLeft = pickedBudget ? leftIn(pickedBudget) : null
+  // TWF-budget and one-off spending together, newest first.
+  const log: (FundingSpend | OtherSpend)[] = [...spends, ...other.spends].sort((a, b) =>
+    a.spent_on === b.spent_on ? (a.created_at < b.created_at ? 1 : -1) : a.spent_on < b.spent_on ? 1 : -1,
+  )
   const budgetLabel = (b: FundingBudget) => `${sourceById.get(b.source_id)?.code ?? ''} ${b.label}`
 
   return (
@@ -313,7 +317,7 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
           funding (a landowner's or partner's cost share, in-kind work) adds to the project's value without touching any budget.
         </p>
         {other.missing && (
-          <p className="warn-text small">One-off funding needs the 20261211000000_project_other_funding.sql migration run in Supabase.</p>
+          <p className="warn-text small">One-off funding needs the 20261211000000_project_other_funding.sql and 20261211010000_project_other_spending.sql migrations run in Supabase.</p>
         )}
 
         {otherForm === 'new' && (
@@ -337,16 +341,12 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
                 Amount
                 <input value={oAmount} onChange={(e) => setOAmount(e.target.value)} inputMode="decimal" placeholder="$15,000" />
               </label>
-              <label className="span3">
+              <label className="span4">
                 Note
                 <input value={oNote} onChange={(e) => setONote(e.target.value)} maxLength={2000} placeholder="Optional: what it covers, agreement date…" />
               </label>
-              <label>
-                Spent so far
-                <input value={oSpent} onChange={(e) => setOSpent(e.target.value)} inputMode="decimal" placeholder="$0" />
-              </label>
             </div>
-            <p className="muted small">Not one of TWF's funding sources: it won't show on the Funding pages or use any budget.</p>
+            <p className="muted small">Not one of TWF's funding sources: it won't show on the Funding pages or use any budget. Record what's spent from it under Spending on this project.</p>
             <div className="form-actions">
               <button type="submit" className="primary" disabled={busy}>
                 {busy ? 'Saving…' : 'Add one-off funding'}
@@ -559,7 +559,6 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
                               ))}
                             </select>
                             <input className="fund-money" value={oAmount} onChange={(e) => setOAmount(e.target.value)} inputMode="decimal" placeholder="Amount" aria-label="Amount" />
-                            <input className="fund-money" value={oSpent} onChange={(e) => setOSpent(e.target.value)} inputMode="decimal" placeholder="Spent" aria-label="Spent so far" />
                             <input value={oNote} onChange={(e) => setONote(e.target.value)} placeholder="Note" aria-label="Note" maxLength={2000} />
                             <button type="submit" className="primary" disabled={busy}>
                               Save
@@ -607,24 +606,37 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
         <div className="mt-head">
           <h2 className="card-title">Spending on this project</h2>
           {!spending && (
-            <button type="button" onClick={startSpend} disabled={!rows.length}>
+            <button type="button" onClick={startSpend} disabled={!rows.length && !others.length}>
               + Record spending
             </button>
           )}
         </div>
         <p className="muted small mt-intro">
-          Invoices and payments, each paid from one of the budgets above. {rows.length ? '' : 'Add funding first.'}
+          Invoices and payments, each paid from one of the funding sources above (a TWF budget or a one-off). {rows.length || others.length ? '' : 'Add funding first.'}
         </p>
         {spending && (
           <form className="fund-spend-form" onSubmit={recordSpend}>
             <label>
               Paid from
               <select value={spendBudget} onChange={(e) => setSpendBudget(e.target.value)}>
-                {rows.map((r) => (
-                  <option key={r.budget.id} value={r.budget.id}>
-                    {budgetLabel(r.budget)}
-                  </option>
-                ))}
+                {rows.length > 0 && (
+                  <optgroup label="TWF budgets">
+                    {rows.map((r) => (
+                      <option key={r.budget.id} value={`b:${r.budget.id}`}>
+                        {budgetLabel(r.budget)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {others.length > 0 && (
+                  <optgroup label="One-off">
+                    {others.map((o) => (
+                      <option key={o.id} value={`o:${o.id}`}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label>
@@ -647,11 +659,28 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
             </button>
           </form>
         )}
-        {spends.length === 0 ? (
+        {log.length === 0 ? (
           <p className="muted small">Nothing spent yet.</p>
         ) : (
           <ul className="fund-log">
-            {spends.map((s) => {
+            {log.map((s) => {
+              if ('other_funding_id' in s) {
+                const o = others.find((x) => x.id === s.other_funding_id)
+                return (
+                  <li key={s.id}>
+                    <span className="fund-log-date mono small">{niceDate(s.spent_on)}</span>
+                    <span className="fund-log-what">
+                      {o && <span className="fund-offproject">{otherKindLabel(o.kind)}</span>} <strong className="small">{o?.name}</strong>
+                      {s.description && <span className="small"> · {s.description}</span>}
+                      {s.author_name && <span className="muted small"> · {s.author_name}</span>}
+                    </span>
+                    <span className="mono fund-log-amount">{money(s.amount)}</span>
+                    <button type="button" className="icon-button small-x" title="Remove" aria-label="Remove this spending" onClick={() => removeSpend(s)}>
+                      ×
+                    </button>
+                  </li>
+                )
+              }
               const b = budgetById.get(s.budget_id)
               const src = b ? sourceById.get(b.source_id) : null
               return (
