@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import {
@@ -23,6 +23,7 @@ import { SourceTag } from '../funding/parts'
 import FundingPie, { ONE_OFF_COLORS, type PieSlice } from './FundingPie'
 import PracticeMoney from './PracticeMoney'
 import { useProjectPractices } from '../../lib/practices'
+import { driveFileUrl, INVOICE_ACCEPT, saveInvoiceToDrive } from '../../lib/driveFolders'
 
 /**
  * A project's Funding tab: how much it gets from each source's budget
@@ -31,7 +32,16 @@ import { useProjectPractices } from '../../lib/practices'
  * (cost share, in-kind…) sits in the same table and adds to the project's
  * value without touching any budget.
  */
-export default function FundingTab({ projectId, onCount }: { projectId: string; onCount?: (n: number) => void }) {
+export default function FundingTab({
+  projectId,
+  driveFolderId,
+  onCount,
+}: {
+  projectId: string
+  /** The project's Drive folder, where attached invoices are saved (Invoices sub-folder). */
+  driveFolderId?: string | null
+  onCount?: (n: number) => void
+}) {
   // Allocations and spending for this project; sources and budgets for all.
   const { data, error, reload } = useFunding(projectId)
   // Every allocation and spend (all projects), to show what's left in each budget.
@@ -68,6 +78,11 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
   const [spendAmount, setSpendAmount] = useState('')
   const [spendWhat, setSpendWhat] = useState('')
   const [spendPractice, setSpendPractice] = useState('')
+  const [invoice, setInvoice] = useState<File | null>(null)
+  const [uploading, setUploading] = useState(false)
+  // Attaching an invoice to a payment already in the log.
+  const attachInput = useRef<HTMLInputElement>(null)
+  const [attachTo, setAttachTo] = useState<FundingSpend | OtherSpend | null>(null)
 
   // The project's practices (Overview tab), for Money by practice and tagging payments.
   const practices = useProjectPractices(projectId)
@@ -235,17 +250,39 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
     setSpendWhat('')
     const main = practiceRows.find((p) => p.is_primary) ?? (practiceRows.length === 1 ? practiceRows[0] : null)
     setSpendPractice(main?.practice_type ?? '')
+    setInvoice(null)
     setSpending(true)
     setMsg(null)
   }
 
-  function recordSpend(e: FormEvent) {
+  /** Saves an invoice into the project's Drive folder/Invoices, named "<date> <file name>". */
+  async function uploadInvoice(file: File, date: string) {
+    if (!driveFolderId) throw new Error("Set this project's Google Drive folder on the Overview tab first.")
+    setUploading(true)
+    try {
+      const saved = await saveInvoiceToDrive(driveFolderId, `${date} ${file.name}`, file)
+      return { invoice_drive_file_id: saved.id, invoice_file_name: saved.name }
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function recordSpend(e: FormEvent) {
     e.preventDefault()
     const n = parseMoney(spendAmount)
     if (!spendBudget) return setMsg('Pick which funding it was paid from.')
     if (n == null || n <= 0) return setMsg('Enter how much was spent.')
     const [kind, id] = [spendBudget.slice(0, 1), spendBudget.slice(2)]
-    const line = { spent_on: spentOn, amount: n, description: spendWhat.trim() || null, practice_type: spendPractice || null }
+    setMsg(null)
+    let inv = {}
+    if (invoice) {
+      try {
+        inv = await uploadInvoice(invoice, spentOn)
+      } catch (err) {
+        return setMsg(`The invoice couldn't be saved to Drive, so nothing was recorded: ${err instanceof Error ? err.message : err}`)
+      }
+    }
+    const line = { spent_on: spentOn, amount: n, description: spendWhat.trim() || null, practice_type: spendPractice || null, ...inv }
     run(
       kind === 'o'
         ? supabase.from('project_other_spending').insert({ other_funding_id: id, ...line })
@@ -253,6 +290,42 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
       () => setSpending(false),
     )
   }
+
+  async function attachInvoice(file: File) {
+    const s = attachTo
+    setAttachTo(null)
+    if (!s) return
+    setMsg(null)
+    try {
+      const inv = await uploadInvoice(file, s.spent_on)
+      run(supabase.from('other_funding_id' in s ? 'project_other_spending' : 'funding_spending').update(inv).eq('id', s.id))
+    } catch (err) {
+      setMsg(`The invoice couldn't be saved to Drive: ${err instanceof Error ? err.message : err}`)
+    }
+  }
+
+  /** The invoice link on a payment, or "Attach invoice". */
+  const lineInvoice = (s: FundingSpend | OtherSpend) =>
+    s.invoice_drive_file_id ? (
+      <a className="small fund-invoice" href={driveFileUrl(s.invoice_drive_file_id)} target="_blank" rel="noreferrer" title="Open the invoice in Drive">
+        {' · '}📎 {s.invoice_file_name ?? 'Invoice'}
+      </a>
+    ) : driveFolderId ? (
+      <>
+        {' · '}
+        <button
+          type="button"
+          className="link-button small fund-invoice"
+          disabled={busy || uploading}
+          onClick={() => {
+            setAttachTo(s)
+            attachInput.current?.click()
+          }}
+        >
+          Attach invoice
+        </button>
+      </>
+    ) : null
 
   function setLinePractice(s: FundingSpend | OtherSpend, practice: string) {
     run(
@@ -721,10 +794,18 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
                 ))}
               </select>
             </label>
-            <button type="submit" className="primary" disabled={busy}>
-              {busy ? 'Saving…' : 'Save'}
+            <label className="fund-invoice-pick">
+              Invoice
+              {driveFolderId ? (
+                <input type="file" accept={INVOICE_ACCEPT} onChange={(e) => setInvoice(e.target.files?.[0] ?? null)} />
+              ) : (
+                <span className="muted small">Set the project's Drive folder on Overview to attach one.</span>
+              )}
+            </label>
+            <button type="submit" className="primary" disabled={busy || uploading}>
+              {uploading ? 'Saving invoice to Drive…' : busy ? 'Saving…' : 'Save'}
             </button>
-            <button type="button" onClick={() => setSpending(false)} disabled={busy}>
+            <button type="button" onClick={() => setSpending(false)} disabled={busy || uploading}>
               Cancel
             </button>
           </form>
@@ -732,17 +813,51 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
         {log.length === 0 ? (
           <p className="muted small">Nothing spent yet.</p>
         ) : (
-          <ul className="fund-log pm-log">
-            {log.map((s) => {
-              if ('other_funding_id' in s) {
-                const o = others.find((x) => x.id === s.other_funding_id)
+          <>
+            <input
+              ref={attachInput}
+              type="file"
+              accept={INVOICE_ACCEPT}
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) attachInvoice(f)
+                else setAttachTo(null)
+              }}
+            />
+            {uploading && !spending && <p className="muted small">Saving the invoice to Drive…</p>}
+            <ul className="fund-log pm-log">
+              {log.map((s) => {
+                if ('other_funding_id' in s) {
+                  const o = others.find((x) => x.id === s.other_funding_id)
+                  return (
+                    <li key={s.id}>
+                      <span className="fund-log-date mono small">{niceDate(s.spent_on)}</span>
+                      <span className="fund-log-what">
+                        {o && <span className="fund-offproject">{otherKindLabel(o.kind)}</span>} <strong className="small">{o?.name}</strong>
+                        {s.description && <span className="small"> · {s.description}</span>}
+                        {s.author_name && <span className="muted small"> · {s.author_name}</span>}
+                        {lineInvoice(s)}
+                      </span>
+                      {linePractice(s)}
+                      <span className="mono fund-log-amount">{money(s.amount)}</span>
+                      <button type="button" className="icon-button small-x" title="Remove" aria-label="Remove this spending" onClick={() => removeSpend(s)}>
+                        ×
+                      </button>
+                    </li>
+                  )
+                }
+                const b = budgetById.get(s.budget_id)
+                const src = b ? sourceById.get(b.source_id) : null
                 return (
                   <li key={s.id}>
                     <span className="fund-log-date mono small">{niceDate(s.spent_on)}</span>
                     <span className="fund-log-what">
-                      {o && <span className="fund-offproject">{otherKindLabel(o.kind)}</span>} <strong className="small">{o?.name}</strong>
+                      {src && <SourceTag source={src} />} <span className="muted small">{b?.label}</span>
                       {s.description && <span className="small"> · {s.description}</span>}
                       {s.author_name && <span className="muted small"> · {s.author_name}</span>}
+                        {lineInvoice(s)}
                     </span>
                     {linePractice(s)}
                     <span className="mono fund-log-amount">{money(s.amount)}</span>
@@ -751,26 +866,9 @@ export default function FundingTab({ projectId, onCount }: { projectId: string; 
                     </button>
                   </li>
                 )
-              }
-              const b = budgetById.get(s.budget_id)
-              const src = b ? sourceById.get(b.source_id) : null
-              return (
-                <li key={s.id}>
-                  <span className="fund-log-date mono small">{niceDate(s.spent_on)}</span>
-                  <span className="fund-log-what">
-                    {src && <SourceTag source={src} />} <span className="muted small">{b?.label}</span>
-                    {s.description && <span className="small"> · {s.description}</span>}
-                    {s.author_name && <span className="muted small"> · {s.author_name}</span>}
-                  </span>
-                  {linePractice(s)}
-                  <span className="mono fund-log-amount">{money(s.amount)}</span>
-                  <button type="button" className="icon-button small-x" title="Remove" aria-label="Remove this spending" onClick={() => removeSpend(s)}>
-                    ×
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+              })}
+            </ul>
+          </>
         )}
       </section>
     </div>

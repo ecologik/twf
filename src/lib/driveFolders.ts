@@ -70,14 +70,46 @@ export const addPublicImages = (projectId: string, fileIds: string[]) =>
 
 export const removePublicImage = (imageId: string) => call({ action: 'remove-public-image', imageId })
 
-/** Saves a map PNG into the project folder's "Maps" sub-folder (made if missing). */
-export async function saveMapToDrive(folderId: string, name: string, png: Blob) {
-  const b64 = await new Promise<string>((resolve, reject) => {
+const toBase64 = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
     const r = new FileReader()
     r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
     r.onerror = () => reject(r.error)
-    r.readAsDataURL(png)
+    r.readAsDataURL(blob)
   })
+
+/** Invoice files the drive-folders function accepts (mirrors INVOICE_TYPES there). */
+export const INVOICE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.heic,.webp,.doc,.docx,.xls,.xlsx'
+const EXT_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  heic: 'image/heic',
+  webp: 'image/webp',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+}
+export const INVOICE_MAX_BYTES = 15 * 1024 * 1024
+
+/** Saves an invoice into the project folder's "Invoices" sub-folder (made if missing). */
+export async function saveInvoiceToDrive(folderId: string, name: string, file: File) {
+  if (file.size > INVOICE_MAX_BYTES) throw new Error('That file is over 15 MB. Save it to Drive by hand instead.')
+  const data = await toBase64(file)
+  return call<{ file: { id: string; name: string; url: string } }>({
+    action: 'save-invoice',
+    folderId,
+    name,
+    mimeType: file.type || EXT_TYPES[file.name.split('.').pop()?.toLowerCase() ?? ''] || 'application/pdf',
+    data,
+  }).then((r) => r.file)
+}
+
+/** Saves a map PNG into the project folder's "Maps" sub-folder (made if missing). */
+export async function saveMapToDrive(folderId: string, name: string, png: Blob) {
+  const b64 = await toBase64(png)
   return call<{ file: { id: string; name: string; url: string } }>({ action: 'save-map', folderId, name, png: b64 }).then(
     (r) => r.file,
   )
