@@ -7,6 +7,7 @@ import type { ProjectPerson } from './links'
 import PersonActivity from './PersonActivity'
 import PersonProjects from './PersonProjects'
 import { PersonGroups } from './groups'
+import { PersonFields } from './fields'
 import { PersonFlags } from './flags'
 import { Avatar, removePersonPhoto, uploadPersonPhoto, usePhotoUrls } from './photos'
 import {
@@ -42,6 +43,7 @@ export default function PersonPanel({
   onPhotoChange,
   onActivityChange,
   onGroupsChange,
+  onFieldsChange,
   onOpenPerson,
   onShowGroup,
 }: {
@@ -55,6 +57,8 @@ export default function PersonPanel({
   onActivityChange?: () => void
   /** Called after the person joins or leaves a group (or a group is made). */
   onGroupsChange?: () => void
+  /** Called after an Other details field is added, changed or removed. */
+  onFieldsChange?: () => void
   /** Opens another person's panel (from a group's member list). */
   onOpenPerson?: (id: string) => void
   /** Filters the list to one group (from a group chip). */
@@ -433,6 +437,8 @@ export default function PersonPanel({
                 <p className="muted small">Add the person first, then put them in a family, farm or other group.</p>
               </section>
             )}
+
+            {person && <PersonFields personId={person.id} onChange={onFieldsChange} />}
 
             {person ? (
               <PersonActivity personId={person.id} onChange={onActivityChange} />

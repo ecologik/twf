@@ -51,6 +51,8 @@ export default function PeopleList() {
   const { reasons, reload: reloadReasons } = useReasons()
   const [tags, setTags] = useState<{ reason_id: string; person_activities: { person_id: string } | null }[]>([])
   const { groups, members, reload: reloadGroups, setGroups } = usePeopleGroups()
+  const [fields, setFields] = useState<{ person_id: string; label: string; value: string }[]>([])
+  const [fieldsTick, setFieldsTick] = useState(0)
   const [companies, setCompanies] = useState<Company[]>([])
   const [links, setLinks] = useState<Pick<ProjectPerson, 'project_id' | 'person_id' | 'role'>[]>([])
   // The side panel: a person's id, 'new', or closed. Kept in ?person= so a project page can link here.
@@ -129,6 +131,22 @@ export default function PeopleList() {
     return m
   }, [links])
 
+  // Other details (label + value pairs), so search finds them too.
+  useEffect(() => {
+    supabase
+      .from('person_fields')
+      .select('person_id, label, value')
+      .then(({ data }) => setFields((data ?? []) as typeof fields))
+  }, [fieldsTick])
+  const personFieldText = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const f of fields) {
+      if (!m.has(f.person_id)) m.set(f.person_id, [])
+      m.get(f.person_id)!.push(`${f.label}: ${f.value}`)
+    }
+    return m
+  }, [fields])
+
   /** Per person: the groups they're in, by name. */
   const personGroups = useMemo(() => {
     const byId = new Map(groups.map((g) => [g.id, g]))
@@ -168,11 +186,11 @@ export default function PeopleList() {
       .filter(
         (p) =>
           !q ||
-          [p.name, p.title, p.organization, p.contractor_id ? companyName.get(p.contractor_id) : null, p.email, p.personal_email, p.phone, p.other_phone, p.street, p.city, ...(personGroups.get(p.id) ?? []).map((g) => g.name)]
+          [p.name, p.title, p.organization, p.contractor_id ? companyName.get(p.contractor_id) : null, p.email, p.personal_email, p.phone, p.other_phone, p.street, p.city, ...(personGroups.get(p.id) ?? []).map((g) => g.name), ...(personFieldText.get(p.id) ?? [])]
             .some((v) => v?.toLowerCase().includes(q)),
       )
       .sort((a, b) => (order.get(a.record_type)! - order.get(b.record_type)!) || a.name.localeCompare(b.name))
-  }, [people, type, search, companyName, reason, personReasons, group, personGroups])
+  }, [people, type, search, companyName, reason, personReasons, group, personGroups, personFieldText])
 
   const missingW9 = useMemo(() => (people ?? []).filter((p) => needsW9(p) && !p.w9_drive_file_id).length, [people])
   const photoUrl = usePhotoUrls((people ?? []).map((p) => p.photo_path))
@@ -446,6 +464,7 @@ export default function PeopleList() {
           onSaved={saved}
           onActivityChange={() => setActivityTick((n) => n + 1)}
           onGroupsChange={reloadGroups}
+          onFieldsChange={() => setFieldsTick((n) => n + 1)}
           onOpenPerson={setOpen}
           onShowGroup={(id) =>
             setParams(

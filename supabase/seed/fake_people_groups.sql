@@ -27,3 +27,17 @@ on conflict do nothing;
 
 -- To remove:
 -- delete from public.people_groups where note = 'Sample data';
+
+-- Made-up "Other details" on a few fake people.
+insert into public.person_fields (person_id, label, value, sort_order)
+select p.id, v.label, v.value, v.ord
+from (values
+  ('Bob Hollis',  'Church',        'Milford United Methodist', 10),
+  ('Bob Hollis',  'Acres farmed',  '640',                      20),
+  ('Karen Vogel', 'Best time to call', 'After 7 pm',           10),
+  ('Karen Vogel', 'Acres farmed',  '1,200',                    20)
+) as v(name, label, value, ord)
+join public.people p on p.name = v.name;
+
+-- To remove:
+-- delete from public.person_fields where label in ('Church', 'Acres farmed', 'Best time to call');
