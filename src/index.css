@@ -1265,3 +1265,36 @@ select.pm-line-select.unset { color: var(--muted); border-style: dashed; }
 a.fund-invoice { white-space: nowrap; }
 .mt-reminder { font-size: 0.8rem; max-width: 24rem; }
 .mt-reminder .link-button { color: var(--accent); }
+
+/* People groups (a family, a farm, ...) */
+.group-chips { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.group-chip {
+  --group: #6b7a3a;
+  display: inline-flex; align-items: baseline; gap: 0.3rem; font-size: 0.75rem; font-weight: 600; white-space: nowrap; line-height: 1.45;
+  padding: 0 0.5rem; border-radius: 999px; color: var(--text); font-family: inherit;
+  background: color-mix(in srgb, var(--group) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--group) 45%, var(--border));
+}
+button.group-chip { cursor: pointer; }
+button.group-chip:hover { border-color: var(--group); }
+.group-chip-kind { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--group); }
+.group-family { --group: #b0603a; }
+.group-farm { --group: #5b8c3a; }
+.group-other { --group: #6a6f86; }
+.person-groups { list-style: none; margin: 0; padding: 0; }
+.person-groups li { padding: 0.5rem 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.25rem; }
+.person-groups li:first-child { border-top: 0; }
+.person-group-head { display: flex; align-items: center; gap: 0.5rem; }
+.person-group-head .group-chip { font-size: 0.8rem; }
+input.group-relation { flex: 1; min-width: 0; padding: 0.15rem 0.45rem; font-size: 0.85rem; border-color: transparent; background: transparent; }
+input.group-relation:hover, input.group-relation:focus { border-color: var(--border); background: var(--surface); }
+.group-others .link-button { padding: 0; font-weight: 600; }
+.pp-add-item.group-new { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; padding: 0.4rem 0.6rem; border: 1px dashed var(--border); border-radius: 6px; background: var(--surface); }
+.group-new-actions { display: inline-flex; gap: 0.35rem; align-items: center; }
+.group-new-actions select { width: auto; }
+.group-bar { margin-bottom: 1rem; }
+.group-bar-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.group-bar-row .group-chip { font-size: 0.9rem; padding: 0.1rem 0.7rem; }
+.group-bar-row .spacer { flex: 1; }
+.group-edit { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.group-edit select { width: auto; }
+.group-edit-note { flex: 1; min-width: 180px; }

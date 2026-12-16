@@ -6,6 +6,7 @@ import DriveDialog from '../projects/DriveDialog'
 import type { ProjectPerson } from './links'
 import PersonActivity from './PersonActivity'
 import PersonProjects from './PersonProjects'
+import { PersonGroups } from './groups'
 import { PersonFlags } from './flags'
 import { Avatar, removePersonPhoto, uploadPersonPhoto, usePhotoUrls } from './photos'
 import {
@@ -40,6 +41,9 @@ export default function PersonPanel({
   onLinksChange,
   onPhotoChange,
   onActivityChange,
+  onGroupsChange,
+  onOpenPerson,
+  onShowGroup,
 }: {
   person: Person | null
   newType?: RecordType
@@ -49,6 +53,12 @@ export default function PersonPanel({
   onPhotoChange?: (personId: string, path: string | null) => void
   /** Called after an Activity log entry is added or deleted. */
   onActivityChange?: () => void
+  /** Called after the person joins or leaves a group (or a group is made). */
+  onGroupsChange?: () => void
+  /** Opens another person's panel (from a group's member list). */
+  onOpenPerson?: (id: string) => void
+  /** Filters the list to one group (from a group chip). */
+  onShowGroup?: (groupId: string) => void
   onClose: () => void
   onSaved: (p: Person) => void
   onDeleted: (id: string) => void
@@ -408,6 +418,21 @@ export default function PersonPanel({
                 )}
               </div>
             </section>
+
+            {person ? (
+              <PersonGroups
+                personId={person.id}
+                personName={person.name}
+                onChange={onGroupsChange}
+                onOpenPerson={onOpenPerson}
+                onShowGroup={onShowGroup}
+              />
+            ) : (
+              <section>
+                <h3 className="person-section">Groups</h3>
+                <p className="muted small">Add the person first, then put them in a family, farm or other group.</p>
+              </section>
+            )}
 
             {person ? (
               <PersonActivity personId={person.id} onChange={onActivityChange} />

@@ -9,6 +9,7 @@ import { PersonFlags } from './flags'
 import { ColumnPicker, useListColumns, type ColumnDef } from '../../components/ColumnPicker'
 import { Avatar, usePhotoUrls } from './photos'
 import { ReasonChips, useReasons } from './reasons'
+import { GroupBar, GroupChip, usePeopleGroups } from './groups'
 import {
   PERSON_COLUMNS,
   RECORD_TYPES,
@@ -29,6 +30,7 @@ const LIST_COLUMNS: ColumnDef[] = [
   { id: 'projects', label: 'Projects' },
   { id: 'roles', label: 'Roles held' },
   { id: 'reasons', label: 'Why we spoke' },
+  { id: 'groups', label: 'Groups' },
   { id: 'w9', label: 'W-9' },
   { id: 'contact', label: 'Contact' },
   { id: 'mobile', label: 'Mobile phone', default: false },
@@ -48,6 +50,7 @@ export default function PeopleList() {
   const [activityTick, setActivityTick] = useState(0)
   const { reasons, reload: reloadReasons } = useReasons()
   const [tags, setTags] = useState<{ reason_id: string; person_activities: { person_id: string } | null }[]>([])
+  const { groups, members, reload: reloadGroups, setGroups } = usePeopleGroups()
   const [companies, setCompanies] = useState<Company[]>([])
   const [links, setLinks] = useState<Pick<ProjectPerson, 'project_id' | 'person_id' | 'role'>[]>([])
   // The side panel: a person's id, 'new', or closed. Kept in ?person= so a project page can link here.
@@ -66,6 +69,8 @@ export default function PeopleList() {
     )
   const setOpen = (v: string | null) => setParam('person', v)
   const setReason = (v: string) => setParam('reason', v || null)
+  const group = params.get('group') ?? '' // '' = any; kept in ?group=
+  const setGroup = (v: string) => setParam('group', v || null)
 
   useEffect(() => {
     supabase
@@ -124,6 +129,26 @@ export default function PeopleList() {
     return m
   }, [links])
 
+  /** Per person: the groups they're in, by name. */
+  const personGroups = useMemo(() => {
+    const byId = new Map(groups.map((g) => [g.id, g]))
+    const m = new Map<string, typeof groups>()
+    for (const x of members) {
+      const g = byId.get(x.group_id)
+      if (!g) continue
+      if (!m.has(x.person_id)) m.set(x.person_id, [])
+      m.get(x.person_id)!.push(g)
+    }
+    for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name))
+    return m
+  }, [groups, members])
+  const groupSize = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const x of members) m.set(x.group_id, (m.get(x.group_id) ?? 0) + 1)
+    return m
+  }, [members])
+  const currentGroup = groups.find((g) => g.id === group)
+
   const counts = useMemo(() => {
     const m = new Map<string, number>()
     for (const p of people ?? []) m.set(p.record_type, (m.get(p.record_type) ?? 0) + 1)
@@ -139,14 +164,15 @@ export default function PeopleList() {
     return (people ?? [])
       .filter((p) => !type || p.record_type === type)
       .filter((p) => !reason || personReasons.get(p.id)?.has(reason))
+      .filter((p) => !group || personGroups.get(p.id)?.some((g) => g.id === group))
       .filter(
         (p) =>
           !q ||
-          [p.name, p.title, p.organization, p.contractor_id ? companyName.get(p.contractor_id) : null, p.email, p.personal_email, p.phone, p.other_phone, p.street, p.city]
+          [p.name, p.title, p.organization, p.contractor_id ? companyName.get(p.contractor_id) : null, p.email, p.personal_email, p.phone, p.other_phone, p.street, p.city, ...(personGroups.get(p.id) ?? []).map((g) => g.name)]
             .some((v) => v?.toLowerCase().includes(q)),
       )
       .sort((a, b) => (order.get(a.record_type)! - order.get(b.record_type)!) || a.name.localeCompare(b.name))
-  }, [people, type, search, companyName, reason, personReasons])
+  }, [people, type, search, companyName, reason, personReasons, group, personGroups])
 
   const missingW9 = useMemo(() => (people ?? []).filter((p) => needsW9(p) && !p.w9_drive_file_id).length, [people])
   const photoUrl = usePhotoUrls((people ?? []).map((p) => p.photo_path))
@@ -243,12 +269,38 @@ export default function PeopleList() {
               ))}
             </select>
           </label>
+          {groups.length > 0 && (
+            <label className="reason-filter">
+              <span className="muted small">Group</span>
+              <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Filter by group">
+                <option value="">Any group</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({groupSize.get(g.id) ?? 0})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {missingW9 > 0 && (
             <span className="muted small">
               {missingW9} without a W-9
             </span>
           )}
         </div>
+      )}
+
+      {people && currentGroup && (
+        <GroupBar
+          group={currentGroup}
+          count={groupSize.get(currentGroup.id) ?? 0}
+          onChanged={(g) => setGroups((prev) => prev.map((x) => (x.id === g.id ? g : x)).sort((a, b) => a.name.localeCompare(b.name)))}
+          onDeleted={() => {
+            setGroup('')
+            reloadGroups()
+          }}
+          onClear={() => setGroup('')}
+        />
       )}
 
       {people && (
@@ -270,6 +322,7 @@ export default function PeopleList() {
                 {show('projects') && <th className="num">Projects</th>}
                 {show('roles') && <th>Roles held</th>}
                 {show('reasons') && <th>Why we spoke</th>}
+                {show('groups') && <th>Groups</th>}
                 {show('w9') && <th>W-9</th>}
                 {show('contact') && <th>Contact</th>}
                 {show('mobile') && <th>Mobile phone</th>}
@@ -351,6 +404,15 @@ export default function PeopleList() {
                     <ReasonChips reasons={reasons} ids={[...(personReasons.get(p.id) ?? [])]} />
                   </td>
                   )}
+                  {show('groups') && (
+                  <td>
+                    <span className="group-chips">
+                      {(personGroups.get(p.id) ?? []).map((g) => (
+                        <GroupChip key={g.id} group={g} onClick={() => setGroup(g.id)} />
+                      ))}
+                    </span>
+                  </td>
+                  )}
                   {show('w9') && (
                   <td className="small" onClick={(e) => p.w9_drive_file_id && e.stopPropagation()}>
                     <W9Status person={p} />
@@ -383,6 +445,19 @@ export default function PeopleList() {
           onClose={() => setOpen(null)}
           onSaved={saved}
           onActivityChange={() => setActivityTick((n) => n + 1)}
+          onGroupsChange={reloadGroups}
+          onOpenPerson={setOpen}
+          onShowGroup={(id) =>
+            setParams(
+              (prev) => {
+                const next = new URLSearchParams(prev)
+                next.set('group', id)
+                next.delete('person')
+                return next
+              },
+              { replace: true },
+            )
+          }
           onPhotoChange={(personId, path) =>
             setPeople((prev) => (prev ?? []).map((x) => (x.id === personId ? { ...x, photo_path: path } : x)))
           }
